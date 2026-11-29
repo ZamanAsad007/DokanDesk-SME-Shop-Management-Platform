@@ -10,3 +10,4 @@ export * from './permissions/permissions.js';
 export * from './schemas/common.js';
 export * from './inventory/inventory.js';
 export * from './purchasing/purchasing.js';
+export * from './customers/customers.js';

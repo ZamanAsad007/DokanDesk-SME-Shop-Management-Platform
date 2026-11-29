@@ -75,6 +75,9 @@ model Tenant {
   supplier_payments     SupplierPayment[]
   purchase_returns      PurchaseReturn[]
   purchase_return_items PurchaseReturnItem[]
+  customers             Customer[]
+  customer_ledger       CustomerLedger[]
+  customer_payments     CustomerPayment[]
 
   @@map("tenants")
 }
@@ -252,6 +255,8 @@ model Branch {
   purchase_orders   PurchaseOrder[]
   purchase_invoices PurchaseInvoice[]
   purchase_returns  PurchaseReturn[]
+  customer_ledger   CustomerLedger[]
+  customer_payments CustomerPayment[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -700,4 +705,89 @@ model PurchaseReturnItem {
   @@index([return_id])
   @@index([product_id])
   @@map("purchase_return_items")
+}
+
+enum CustomerLedgerEntryType {
+  SALE_DUE
+  PAYMENT
+  RETURN
+  ADJUSTMENT
+}
+
+model Customer {
+  id                  String   @id @default(uuid()) @db.Uuid
+  tenant_id           String   @db.Uuid
+  tenant              Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  name                String   @db.VarChar(128)
+  phone               String?  @db.VarChar(32)
+  email               String?  @db.VarChar(255)
+  address             String?  @db.Text
+  notes               String?  @db.Text
+  credit_limit_paisa  BigInt?
+  opening_due_paisa   BigInt   @default(0)
+  current_due_paisa   BigInt   @default(0)
+  is_active           Boolean  @default(true)
+  created_by          String?  @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+  updated_at          DateTime @updatedAt @db.Timestamptz
+
+  ledger_entries      CustomerLedger[]
+  payments            CustomerPayment[]
+
+  @@unique([tenant_id, phone])
+  @@index([tenant_id])
+  @@index([tenant_id, name])
+  @@index([tenant_id, current_due_paisa])
+  @@map("customers")
+}
+
+model CustomerLedger {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  tenant_id           String                  @db.Uuid
+  tenant              Tenant                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  customer_id         String                  @db.Uuid
+  customer            Customer                @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  branch_id           String?                 @db.Uuid
+  branch              Branch?                 @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  type                CustomerLedgerEntryType
+  amount_paisa        BigInt
+  balance_after_paisa BigInt
+  reference_type      String?                 @db.VarChar(64)
+  reference_id        String?                 @db.VarChar(128)
+  parent_entry_id     String?                 @db.Uuid
+  notes               String?                 @db.Text
+  created_by          String?                 @db.Uuid
+  created_at          DateTime                @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([tenant_id, customer_id])
+  @@index([tenant_id, customer_id, created_at])
+  @@index([tenant_id, type])
+  @@map("customer_ledger")
+}
+
+model CustomerPayment {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenant_id        String   @db.Uuid
+  tenant           Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  customer_id      String   @db.Uuid
+  customer         Customer @relation(fields: [customer_id], references: [id], onDelete: Restrict)
+  branch_id        String?  @db.Uuid
+  branch           Branch?  @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  receipt_number   String   @db.VarChar(64)
+  amount_paisa     BigInt
+  payment_method   String   @db.VarChar(32)
+  payment_date     DateTime @default(now()) @db.Timestamptz
+  is_advance       Boolean  @default(false)
+  reference_number String?  @db.VarChar(128)
+  notes            String?  @db.Text
+  created_by       String?  @db.Uuid
+  created_at       DateTime @default(now()) @db.Timestamptz
+  updated_at       DateTime @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, receipt_number])
+  @@index([tenant_id])
+  @@index([tenant_id, customer_id])
+  @@index([tenant_id, payment_date])
+  @@map("customer_payments")
 }
