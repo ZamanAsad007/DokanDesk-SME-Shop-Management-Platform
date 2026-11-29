@@ -10,6 +10,7 @@ import { UsersModule } from './users/users.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { PurchasingModule } from './purchasing/purchasing.module.js';
+import { CustomersModule } from './customers/customers.module.js';
 import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
 
 @Module({
@@ -25,6 +26,7 @@ import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
     CatalogModule,
     InventoryModule,
     PurchasingModule,
+    CustomersModule,
   ],
   controllers: [],
   providers: [],
