@@ -27,6 +27,8 @@ export class TenantsService {
       currency: tenant.currency,
       vatRatePercent: Number(tenant.vat_rate_percent),
       allowNegativeStock: tenant.allow_negative_stock,
+      requireOpenShift: tenant.require_open_shift,
+      cashierMaxDiscountPercent: Number(tenant.cashier_max_discount_percent),
       createdAt: tenant.created_at,
       updatedAt: tenant.updated_at,
     };
@@ -52,6 +54,10 @@ export class TenantsService {
         ...(dto.vatRatePercent !== undefined ? { vat_rate_percent: dto.vatRatePercent } : {}),
         ...(dto.allowNegativeStock !== undefined
           ? { allow_negative_stock: dto.allowNegativeStock }
+          : {}),
+        ...(dto.requireOpenShift !== undefined ? { require_open_shift: dto.requireOpenShift } : {}),
+        ...(dto.cashierMaxDiscountPercent !== undefined
+          ? { cashier_max_discount_percent: dto.cashierMaxDiscountPercent }
           : {}),
       },
     });
@@ -86,6 +92,8 @@ export class TenantsService {
       currency: updated.currency,
       vatRatePercent: Number(updated.vat_rate_percent),
       allowNegativeStock: updated.allow_negative_stock,
+      requireOpenShift: updated.require_open_shift,
+      cashierMaxDiscountPercent: Number(updated.cashier_max_discount_percent),
       updatedAt: updated.updated_at,
     };
   }

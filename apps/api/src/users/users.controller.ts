@@ -15,8 +15,8 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { UsersService } from './users.service.js';
 import { createUserSchema } from './dto/create-user.dto.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
-import { updateUserSchema } from './dto/update-user.dto.js';
-import type { UpdateUserDto } from './dto/update-user.dto.js';
+import { updateUserSchema, setManagerPinSchema } from './dto/update-user.dto.js';
+import type { UpdateUserDto, SetManagerPinDto } from './dto/update-user.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RbacGuard } from '../auth/guards/rbac.guard.js';
 import { RequirePermissions } from '../auth/decorators/require-permissions.decorator.js';
@@ -79,6 +79,19 @@ export class UsersController {
     @Body(new ZodValidationPipe(updateUserSchema)) dto: UpdateUserDto,
   ) {
     return this.usersService.updateUser(tenantId, updater.sub, id, dto);
+  }
+
+  @Post(':id/manager-pin')
+  @RequirePermissions(Permission.USERS_MANAGE)
+  @ApiOperation({ summary: 'Set or update Manager PIN for void and discount override approvals' })
+  @ApiResponse({ status: 200, description: 'Manager PIN updated successfully' })
+  async setManagerPin(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() actor: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(setManagerPinSchema)) dto: SetManagerPinDto,
+  ) {
+    return this.usersService.setManagerPin(tenantId, actor.sub, id, dto.managerPin);
   }
 
   @Delete(':id')

@@ -1,0 +1,16 @@
+import { Module } from '@nestjs/common';
+import { PrismaModule } from '../common/prisma/prisma.module.js';
+import { AuthModule } from '../auth/auth.module.js';
+import { InventoryModule } from '../inventory/inventory.module.js';
+import { CustomersModule } from '../customers/customers.module.js';
+import { SalesController } from './sales.controller.js';
+import { SalesService } from './sales.service.js';
+import { SaleInvoicePdfService } from './services/sale-invoice-pdf.service.js';
+
+@Module({
+  imports: [PrismaModule, AuthModule, InventoryModule, CustomersModule],
+  controllers: [SalesController],
+  providers: [SalesService, SaleInvoicePdfService],
+  exports: [SalesService],
+})
+export class SalesModule {}

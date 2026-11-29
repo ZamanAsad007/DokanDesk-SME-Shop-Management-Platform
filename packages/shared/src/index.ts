@@ -11,3 +11,4 @@ export * from './schemas/common.js';
 export * from './inventory/inventory.js';
 export * from './purchasing/purchasing.js';
 export * from './customers/customers.js';
+export * from './sales/sales.js';

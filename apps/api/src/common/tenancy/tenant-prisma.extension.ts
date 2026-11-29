@@ -32,6 +32,15 @@ export const TENANT_SCOPED_MODELS: readonly Prisma.ModelName[] = [
   'Customer',
   'CustomerLedger',
   'CustomerPayment',
+  'InvoiceCounter',
+  'Shift',
+  'ShiftCashMovement',
+  'HeldCart',
+  'Sale',
+  'SaleItem',
+  'SalePayment',
+  'SaleReturn',
+  'SaleReturnItem',
 ] as const;
 
 /**

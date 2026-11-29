@@ -7,6 +7,7 @@ export const createUserSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters long'),
   role: z.enum([Role.MANAGER, Role.CASHIER, Role.ACCOUNTANT, Role.STOREKEEPER]),
   phone: z.string().trim().max(32).optional(),
+  managerPin: z.string().trim().min(4).max(16).optional(),
   branchIds: z.array(z.string().uuid()).optional(),
 });
 

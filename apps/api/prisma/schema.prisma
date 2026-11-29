@@ -44,9 +44,11 @@ model Tenant {
   slug                 String       @unique @db.VarChar(64)
   status               TenantStatus @default(ACTIVE)
   currency             String       @default("BDT") @db.VarChar(8)
-  allow_negative_stock Boolean      @default(false)
-  vat_rate_percent     Decimal      @default(0.00) @db.Decimal(5, 2)
-  created_at           DateTime     @default(now()) @db.Timestamptz
+  allow_negative_stock        Boolean      @default(false)
+  vat_rate_percent            Decimal      @default(0.00) @db.Decimal(5, 2)
+  require_open_shift          Boolean      @default(false)
+  cashier_max_discount_percent Decimal     @default(10.00) @db.Decimal(5, 2)
+  created_at                  DateTime     @default(now()) @db.Timestamptz
   updated_at           DateTime     @updatedAt @db.Timestamptz
 
   branches              Branch[]
@@ -78,6 +80,15 @@ model Tenant {
   customers             Customer[]
   customer_ledger       CustomerLedger[]
   customer_payments     CustomerPayment[]
+  invoice_counters      InvoiceCounter[]
+  shifts                Shift[]
+  shift_cash_movements  ShiftCashMovement[]
+  held_carts            HeldCart[]
+  sales                 Sale[]
+  sale_items            SaleItem[]
+  sale_payments         SalePayment[]
+  sale_returns          SaleReturn[]
+  sale_return_items     SaleReturnItem[]
 
   @@map("tenants")
 }
@@ -185,6 +196,8 @@ model Product {
   purchase_order_items   PurchaseOrderItem[]
   purchase_invoice_items PurchaseInvoiceItem[]
   purchase_return_items  PurchaseReturnItem[]
+  sale_items             SaleItem[]
+  sale_return_items      SaleReturnItem[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -208,6 +221,8 @@ model ProductVariant {
   is_active     Boolean  @default(true)
   created_at    DateTime @default(now()) @db.Timestamptz
   updated_at    DateTime @updatedAt @db.Timestamptz
+
+  sale_items    SaleItem[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -257,6 +272,11 @@ model Branch {
   purchase_returns  PurchaseReturn[]
   customer_ledger   CustomerLedger[]
   customer_payments CustomerPayment[]
+  invoice_counter   InvoiceCounter?
+  shifts            Shift[]
+  held_carts        HeldCart[]
+  sales             Sale[]
+  sale_returns      SaleReturn[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -271,6 +291,7 @@ model User {
   phone                String?              @db.VarChar(32)
   name                 String               @db.VarChar(128)
   password_hash        String               @db.VarChar(255)
+  manager_pin_hash     String?              @db.VarChar(255)
   role                 UserRole             @default(CASHIER)
   status               UserStatus           @default(ACTIVE)
   created_at           DateTime             @default(now()) @db.Timestamptz
@@ -280,6 +301,8 @@ model User {
   refresh_tokens       RefreshToken[]
   password_reset_tokens PasswordResetToken[]
   audit_logs           AuditLog[]
+  shifts               Shift[]
+  sales                Sale[]
 
   @@unique([tenant_id, email])
   @@index([tenant_id])
@@ -733,6 +756,8 @@ model Customer {
 
   ledger_entries      CustomerLedger[]
   payments            CustomerPayment[]
+  sales               Sale[]
+  held_carts          HeldCart[]
 
   @@unique([tenant_id, phone])
   @@index([tenant_id])
@@ -790,4 +815,247 @@ model CustomerPayment {
   @@index([tenant_id, customer_id])
   @@index([tenant_id, payment_date])
   @@map("customer_payments")
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+  PARTIAL_RETURNED
+  RETURNED
+}
+
+enum SalePaymentMethod {
+  CASH
+  CARD
+  MOBILE_MONEY
+  BANK_TRANSFER
+  DUE
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum ShiftCashMovementType {
+  CASH_IN
+  CASH_OUT
+}
+
+model InvoiceCounter {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenant_id   String   @db.Uuid
+  tenant      Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id   String   @unique @db.Uuid
+  branch      Branch   @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  last_number Int      @default(0)
+  updated_at  DateTime @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, branch_id])
+  @@index([tenant_id])
+  @@map("invoice_counters")
+}
+
+model Shift {
+  id                  String      @id @default(uuid()) @db.Uuid
+  tenant_id           String      @db.Uuid
+  tenant              Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id           String      @db.Uuid
+  branch              Branch      @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  cashier_id          String      @db.Uuid
+  cashier             User        @relation(fields: [cashier_id], references: [id], onDelete: Restrict)
+  status              ShiftStatus @default(OPEN)
+  opening_float_paisa BigInt      @default(0)
+  counted_cash_paisa  BigInt?
+  expected_cash_paisa BigInt?
+  variance_paisa      BigInt?
+  opened_at           DateTime    @default(now()) @db.Timestamptz
+  closed_at           DateTime?   @db.Timestamptz
+  notes               String?     @db.Text
+  created_at          DateTime    @default(now()) @db.Timestamptz
+  updated_at          DateTime    @updatedAt @db.Timestamptz
+
+  sales               Sale[]
+  cash_movements      ShiftCashMovement[]
+
+  @@index([tenant_id])
+  @@index([tenant_id, branch_id, cashier_id, status])
+  @@map("shifts")
+}
+
+model ShiftCashMovement {
+  id           String                @id @default(uuid()) @db.Uuid
+  tenant_id    String                @db.Uuid
+  tenant       Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  shift_id     String                @db.Uuid
+  shift        Shift                 @relation(fields: [shift_id], references: [id], onDelete: Cascade)
+  type         ShiftCashMovementType
+  amount_paisa BigInt
+  reason       String                @db.VarChar(255)
+  created_by   String                @db.Uuid
+  created_at   DateTime              @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([shift_id])
+  @@map("shift_cash_movements")
+}
+
+model HeldCart {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenant_id      String    @db.Uuid
+  tenant         Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id      String    @db.Uuid
+  branch         Branch    @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  customer_id    String?   @db.Uuid
+  customer       Customer? @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  cashier_id     String    @db.Uuid
+  reference_note String?   @db.VarChar(128)
+  cart_data      Json
+  notes          String?   @db.Text
+  created_at     DateTime  @default(now()) @db.Timestamptz
+  updated_at     DateTime  @updatedAt @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([tenant_id, branch_id])
+  @@map("held_carts")
+}
+
+model Sale {
+  id                   String     @id @default(uuid()) @db.Uuid
+  tenant_id            String     @db.Uuid
+  tenant               Tenant     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id            String     @db.Uuid
+  branch               Branch     @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  customer_id          String?    @db.Uuid
+  customer             Customer?  @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  cashier_id           String     @db.Uuid
+  cashier              User       @relation(fields: [cashier_id], references: [id], onDelete: Restrict)
+  shift_id             String?    @db.Uuid
+  shift                Shift?     @relation(fields: [shift_id], references: [id], onDelete: SetNull)
+  invoice_number       String     @db.VarChar(64)
+  idempotency_key      String?    @db.VarChar(128)
+  payload_hash         String?    @db.VarChar(64)
+  status               SaleStatus @default(COMPLETED)
+  subtotal_paisa       BigInt
+  line_discount_paisa  BigInt     @default(0)
+  order_discount_paisa BigInt     @default(0)
+  discount_paisa       BigInt     @default(0)
+  vat_paisa            BigInt     @default(0)
+  total_paisa          BigInt
+  paid_paisa           BigInt     @default(0)
+  due_paisa            BigInt     @default(0)
+  change_paisa         BigInt     @default(0)
+  notes                String?    @db.Text
+  discount_approved_by String?    @db.Uuid
+  voided_at            DateTime?  @db.Timestamptz
+  voided_by            String?    @db.Uuid
+  void_approved_by     String?    @db.Uuid
+  void_reason          String?    @db.VarChar(255)
+  created_at           DateTime   @default(now()) @db.Timestamptz
+  updated_at           DateTime   @updatedAt @db.Timestamptz
+
+  items                SaleItem[]
+  payments             SalePayment[]
+  returns              SaleReturn[]
+
+  @@unique([tenant_id, branch_id, invoice_number])
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id])
+  @@index([tenant_id, branch_id, created_at])
+  @@index([tenant_id, customer_id])
+  @@index([tenant_id, status])
+  @@map("sales")
+}
+
+model SaleItem {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenant_id         String          @db.Uuid
+  tenant            Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  sale_id           String          @db.Uuid
+  sale              Sale            @relation(fields: [sale_id], references: [id], onDelete: Cascade)
+  product_id        String          @db.Uuid
+  product           Product         @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  variant_id        String?         @db.Uuid
+  variant           ProductVariant? @relation(fields: [variant_id], references: [id], onDelete: SetNull)
+  product_name      String          @db.VarChar(191)
+  sku               String          @db.VarChar(64)
+  quantity          Decimal         @db.Decimal(14, 3)
+  unit_price_paisa  BigInt
+  unit_cost_paisa   BigInt
+  gross_paisa       BigInt
+  discount_paisa    BigInt          @default(0)
+  vat_rate_percent  Decimal         @default(0.00) @db.Decimal(5, 2)
+  vat_paisa         BigInt          @default(0)
+  total_paisa       BigInt
+  returned_quantity Decimal         @default(0) @db.Decimal(14, 3)
+  created_at        DateTime        @default(now()) @db.Timestamptz
+
+  return_items      SaleReturnItem[]
+
+  @@index([tenant_id])
+  @@index([sale_id])
+  @@index([product_id])
+  @@map("sale_items")
+}
+
+model SalePayment {
+  id               String            @id @default(uuid()) @db.Uuid
+  tenant_id        String            @db.Uuid
+  tenant           Tenant            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  sale_id          String            @db.Uuid
+  sale             Sale              @relation(fields: [sale_id], references: [id], onDelete: Cascade)
+  method           SalePaymentMethod
+  amount_paisa     BigInt
+  reference_number String?           @db.VarChar(128)
+  created_at       DateTime          @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([sale_id])
+  @@map("sale_payments")
+}
+
+model SaleReturn {
+  id                String           @id @default(uuid()) @db.Uuid
+  tenant_id         String           @db.Uuid
+  tenant            Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  sale_id           String           @db.Uuid
+  sale              Sale             @relation(fields: [sale_id], references: [id], onDelete: Restrict)
+  branch_id         String           @db.Uuid
+  branch            Branch           @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  return_number     String           @db.VarChar(64)
+  total_paisa       BigInt
+  due_reversed_paisa BigInt          @default(0)
+  cash_refund_paisa BigInt           @default(0)
+  refund_method     String           @db.VarChar(32)
+  reason            String           @db.VarChar(255)
+  created_by        String           @db.Uuid
+  created_at        DateTime         @default(now()) @db.Timestamptz
+
+  items             SaleReturnItem[]
+
+  @@unique([tenant_id, return_number])
+  @@index([tenant_id])
+  @@index([sale_id])
+  @@map("sale_returns")
+}
+
+model SaleReturnItem {
+  id               String     @id @default(uuid()) @db.Uuid
+  tenant_id        String     @db.Uuid
+  tenant           Tenant     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  sale_return_id   String     @db.Uuid
+  sale_return      SaleReturn @relation(fields: [sale_return_id], references: [id], onDelete: Cascade)
+  sale_item_id     String     @db.Uuid
+  sale_item        SaleItem   @relation(fields: [sale_item_id], references: [id], onDelete: Restrict)
+  product_id       String     @db.Uuid
+  product          Product    @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  quantity         Decimal    @db.Decimal(14, 3)
+  unit_price_paisa BigInt
+  vat_paisa        BigInt     @default(0)
+  total_paisa      BigInt
+  created_at       DateTime   @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([sale_return_id])
+  @@map("sale_return_items")
 }
