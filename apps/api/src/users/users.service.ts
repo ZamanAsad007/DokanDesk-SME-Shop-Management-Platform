@@ -106,6 +106,7 @@ export class UsersService {
     }
 
     const passwordHash = await argon2.hash(dto.password);
+    const managerPinHash = dto.managerPin ? await argon2.hash(dto.managerPin) : null;
 
     const user = await this.prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
@@ -115,6 +116,7 @@ export class UsersService {
           name: dto.name,
           phone: dto.phone,
           password_hash: passwordHash,
+          manager_pin_hash: managerPinHash,
           role: dto.role,
         },
       });
@@ -185,6 +187,8 @@ export class UsersService {
       }
     }
 
+    const managerPinHash = dto.managerPin ? await argon2.hash(dto.managerPin) : undefined;
+
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id },
@@ -193,6 +197,7 @@ export class UsersService {
           ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
           ...(dto.role !== undefined ? { role: dto.role } : {}),
           ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(managerPinHash !== undefined ? { manager_pin_hash: managerPinHash } : {}),
         },
       });
 
@@ -269,5 +274,44 @@ export class UsersService {
     ]);
 
     return { success: true, message: 'User deactivated successfully' };
+  }
+
+  async setManagerPin(tenantId: string, actorId: string, targetUserId: string, pin: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: targetUserId, tenant_id: tenantId, status: 'ACTIVE' },
+    });
+
+    if (!user) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Active user not found in this shop',
+      });
+    }
+
+    if (user.role !== Role.OWNER && user.role !== Role.MANAGER) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Manager PIN can only be assigned to OWNER or MANAGER accounts',
+      });
+    }
+
+    const pinHash = await argon2.hash(pin);
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: targetUserId },
+        data: { manager_pin_hash: pinHash },
+      }),
+      this.prisma.auditLog.create({
+        data: {
+          tenant_id: tenantId,
+          user_id: actorId,
+          action: 'SET_MANAGER_PIN',
+          entity_type: 'User',
+          entity_id: targetUserId,
+        },
+      }),
+    ]);
+
+    return { success: true, message: 'Manager PIN updated successfully' };
   }
 }
