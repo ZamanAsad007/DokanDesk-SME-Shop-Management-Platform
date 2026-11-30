@@ -12,6 +12,12 @@ import { DashboardPage } from '@/pages/DashboardPage';
 import { ProductsPage } from '@/pages/catalog/ProductsPage';
 import { CatalogMetaPage } from '@/pages/catalog/CatalogMetaPage';
 import { CsvImportPage } from '@/pages/catalog/CsvImportPage';
+import { InventoryLevelsPage } from '@/pages/inventory/InventoryLevelsPage';
+import { InventoryMovementsPage } from '@/pages/inventory/InventoryMovementsPage';
+import { InventoryOperationsPage } from '@/pages/inventory/InventoryOperationsPage';
+import { ShopSettingsPage } from '@/pages/settings/ShopSettingsPage';
+import { UsersSettingsPage } from '@/pages/settings/UsersSettingsPage';
+import { BranchesSettingsPage } from '@/pages/settings/BranchesSettingsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,15 +28,6 @@ const queryClient = new QueryClient({
     },
   },
 });
-
-function RoutePlaceholder({ title }: { title: string }) {
-  return (
-    <div className="rounded-lg border bg-card p-6">
-      <h1 className="text-xl font-semibold">{title}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Loading module...</p>
-    </div>
-  );
-}
 
 export function AppRoutes() {
   return (
@@ -77,7 +74,7 @@ export function AppRoutes() {
           path="/inventory/levels"
           element={
             <ProtectedRoute anyPermission={[Permission.INVENTORY_VIEW]}>
-              <RoutePlaceholder title="Stock Levels" />
+              <InventoryLevelsPage />
             </ProtectedRoute>
           }
         />
@@ -85,7 +82,7 @@ export function AppRoutes() {
           path="/inventory/movements"
           element={
             <ProtectedRoute anyPermission={[Permission.INVENTORY_VIEW]}>
-              <RoutePlaceholder title="Stock Movements" />
+              <InventoryMovementsPage />
             </ProtectedRoute>
           }
         />
@@ -99,7 +96,7 @@ export function AppRoutes() {
                 Permission.INVENTORY_TRANSFER,
               ]}
             >
-              <RoutePlaceholder title="Adjustments & Transfers" />
+              <InventoryOperationsPage />
             </ProtectedRoute>
           }
         />
@@ -108,7 +105,7 @@ export function AppRoutes() {
           path="/settings/shop"
           element={
             <ProtectedRoute anyPermission={[Permission.SETTINGS_VIEW, Permission.SETTINGS_MANAGE]}>
-              <RoutePlaceholder title="Shop Profile" />
+              <ShopSettingsPage />
             </ProtectedRoute>
           }
         />
@@ -116,7 +113,7 @@ export function AppRoutes() {
           path="/settings/users"
           element={
             <ProtectedRoute anyPermission={[Permission.USERS_VIEW, Permission.USERS_MANAGE]}>
-              <RoutePlaceholder title="Staff & Roles" />
+              <UsersSettingsPage />
             </ProtectedRoute>
           }
         />
@@ -124,7 +121,7 @@ export function AppRoutes() {
           path="/settings/branches"
           element={
             <ProtectedRoute anyPermission={[Permission.BRANCHES_VIEW, Permission.BRANCHES_MANAGE]}>
-              <RoutePlaceholder title="Branches" />
+              <BranchesSettingsPage />
             </ProtectedRoute>
           }
         />
