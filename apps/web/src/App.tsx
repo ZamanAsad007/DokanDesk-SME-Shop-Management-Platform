@@ -9,6 +9,9 @@ import { LoginPage } from '@/pages/auth/LoginPage';
 import { RegisterPage } from '@/pages/auth/RegisterPage';
 import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage';
 import { DashboardPage } from '@/pages/DashboardPage';
+import { ProductsPage } from '@/pages/catalog/ProductsPage';
+import { CatalogMetaPage } from '@/pages/catalog/CatalogMetaPage';
+import { CsvImportPage } from '@/pages/catalog/CsvImportPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -49,7 +52,7 @@ export function AppRoutes() {
           path="/catalog/products"
           element={
             <ProtectedRoute anyPermission={[Permission.CATALOG_VIEW, Permission.CATALOG_MANAGE]}>
-              <RoutePlaceholder title="Products" />
+              <ProductsPage />
             </ProtectedRoute>
           }
         />
@@ -57,7 +60,7 @@ export function AppRoutes() {
           path="/catalog/metadata"
           element={
             <ProtectedRoute anyPermission={[Permission.CATALOG_VIEW, Permission.CATALOG_MANAGE]}>
-              <RoutePlaceholder title="Categories, Brands & Units" />
+              <CatalogMetaPage />
             </ProtectedRoute>
           }
         />
@@ -65,7 +68,7 @@ export function AppRoutes() {
           path="/catalog/import"
           element={
             <ProtectedRoute anyPermission={[Permission.CATALOG_MANAGE]}>
-              <RoutePlaceholder title="CSV Import & Export" />
+              <CsvImportPage />
             </ProtectedRoute>
           }
         />
