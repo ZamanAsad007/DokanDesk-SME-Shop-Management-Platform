@@ -1,0 +1,249 @@
+import type { Permission, Role } from '@dokandesk/shared';
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: string;
+  expiresIn: number;
+}
+
+export interface TenantSummary {
+  id: string;
+  name: string;
+  slug: string;
+  currency: string;
+  vatRatePercent: number;
+  allowNegativeStock: boolean;
+}
+
+export interface TenantSettings extends TenantSummary {
+  status: string;
+  requireOpenShift: boolean;
+  cashierMaxDiscountPercent: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface BranchSummary {
+  id: string;
+  name: string;
+  code: string;
+  isMain: boolean;
+}
+
+export interface Branch {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  is_main: boolean;
+  address: string | null;
+  phone: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  phone?: string | null;
+  role: Role;
+  status?: string;
+  permissions: readonly Permission[];
+  branches?: BranchSummary[];
+}
+
+export interface AuthResponse {
+  tenant: TenantSummary;
+  branch?: BranchSummary;
+  user: AuthUser;
+  tokens: AuthTokens;
+}
+
+export interface MeResponse extends AuthUser {
+  tenant: TenantSummary;
+  branches: BranchSummary[];
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface StaffUser {
+  id: string;
+  email: string;
+  name: string;
+  phone: string | null;
+  role: Role;
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  createdAt: string;
+  branches: Array<{ id: string; name: string; code: string }>;
+}
+
+export interface Category {
+  id: string;
+  tenant_id: string;
+  name: string;
+  parent_id: string | null;
+  description: string | null;
+  children?: Category[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Brand {
+  id: string;
+  tenant_id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UnitConversion {
+  id: string;
+  from_unit_id: string;
+  to_unit_id: string;
+  multiplier: number;
+  to_unit?: { id: string; name: string; code: string };
+}
+
+export interface Unit {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  conversions_from?: UnitConversion[];
+}
+
+export interface ProductListItem {
+  id: string;
+  name: string;
+  sku: string;
+  barcode: string | null;
+  description: string | null;
+  costPricePaisa: number;
+  sellingPricePaisa: number;
+  mrpPaisa: number | null;
+  vatRatePercent: number;
+  reorderLevel: number;
+  imageUrl: string | null;
+  isActive: boolean;
+  category: { id: string; name: string } | null;
+  brand: { id: string; name: string } | null;
+  unit: { id: string; name: string; code: string };
+  variantsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PriceHistoryEntry {
+  id: string;
+  oldCostPricePaisa: number;
+  newCostPricePaisa: number;
+  oldSellingPricePaisa: number;
+  newSellingPricePaisa: number;
+  changeReason: string | null;
+  createdAt: string;
+}
+
+export interface ProductDetail extends ProductListItem {
+  priceHistory: PriceHistoryEntry[];
+}
+
+export interface CsvImportReport {
+  totalRows: number;
+  importedCount: number;
+  failedCount: number;
+  errors: Array<{
+    row: number;
+    sku?: string;
+    message: string;
+  }>;
+}
+
+export type StockMovementType =
+  | 'PURCHASE'
+  | 'SALE'
+  | 'SALE_RETURN'
+  | 'PURCHASE_RETURN'
+  | 'ADJUSTMENT'
+  | 'DAMAGE'
+  | 'TRANSFER_OUT'
+  | 'TRANSFER_IN'
+  | 'OPENING';
+
+export interface StockLevelItem {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  product_id: string;
+  current_quantity: number;
+  reserved_quantity: number;
+  reorder_point: number;
+  updated_at: string;
+  product: {
+    id: string;
+    name: string;
+    sku: string;
+    barcode?: string | null;
+    selling_price?: number;
+    cost_price?: number;
+  };
+  branch: {
+    id: string;
+    name: string;
+    code?: string;
+  };
+}
+
+export interface StockMovementItem {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  product_id: string;
+  type: StockMovementType;
+  quantity: number;
+  unit_cost_paisa: number;
+  reference_type: string | null;
+  reference_id: string | null;
+  notes: string | null;
+  created_at: string;
+  product: { id: string; name: string; sku: string };
+  branch: { id: string; name: string; code: string };
+}
+
+export interface StockAdjustmentItem {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  product_id: string;
+  reason: string;
+  quantity_delta: number;
+  status: string;
+  notes: string | null;
+  created_at: string;
+  product: { id: string; name: string; sku: string };
+  branch: { id: string; name: string; code: string };
+}
+
+export interface StockTransferItem {
+  id: string;
+  from_branch_id: string;
+  to_branch_id: string;
+  status: 'DISPATCHED' | 'RECEIVED' | 'CANCELLED';
+  notes: string | null;
+  created_at: string;
+  from_branch: { id: string; name: string; code: string };
+  to_branch: { id: string; name: string; code: string };
+  items: Array<{
+    id: string;
+    product_id: string;
+    quantity: number;
+    product: { id: string; name: string; sku: string };
+  }>;
+}
