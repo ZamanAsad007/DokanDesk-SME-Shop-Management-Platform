@@ -1,4 +1,4 @@
-import { apiRequest } from './api-client';
+import { apiDownloadBlob, apiRequest, apiRequestPaginated } from './api-client';
 import type {
   AuthResponse,
   AuthTokens,
@@ -6,10 +6,14 @@ import type {
   Brand,
   Category,
   CsvImportReport,
+  Customer,
+  HeldCart,
   MeResponse,
   PaginationMeta,
   ProductDetail,
   ProductListItem,
+  SaleDetail,
+  ShiftSummary,
   StaffUser,
   StockAdjustmentItem,
   StockLevelItem,
@@ -19,7 +23,13 @@ import type {
   TenantSettings,
   Unit,
 } from './types';
-import type { Role } from '@dokandesk/shared';
+import type {
+  CreateCustomerInput,
+  CreateHeldCartInput,
+  CreateSaleInput,
+  OpenShiftInput,
+  Role,
+} from '@dokandesk/shared';
 
 export const authApi = {
   login: (data: { email: string; password: string; tenantSlug?: string }) =>
@@ -306,4 +316,49 @@ export const inventoryApi = {
 
   receiveTransfer: (id: string) =>
     apiRequest<StockTransferItem>(`/inventory/transfers/${id}/receive`, { method: 'POST' }),
+};
+
+export const customersApi = {
+  list: (query: { search?: string; hasDue?: boolean; isActive?: boolean; page?: number; limit?: number } = {}) =>
+    apiRequestPaginated<Customer[]>('/customers', { query }),
+
+  getById: (id: string) => apiRequest<Customer>(`/customers/${id}`),
+
+  create: (data: Partial<CreateCustomerInput> & { name: string }) =>
+    apiRequest<Customer>('/customers', { method: 'POST', body: data }),
+};
+
+export const salesApi = {
+  checkout: (data: CreateSaleInput, idempotencyKey?: string) =>
+    apiRequest<SaleDetail>('/sales', {
+      method: 'POST',
+      body: { ...data, idempotencyKey: idempotencyKey ?? data.idempotencyKey },
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    }),
+
+  getSale: (id: string) => apiRequest<SaleDetail>(`/sales/${id}`),
+
+  getReceiptHtml: (id: string) => apiRequest<string>(`/sales/${id}/receipt`),
+
+  downloadInvoicePdf: (id: string) => apiDownloadBlob(`/sales/${id}/pdf`),
+
+  listHeldCarts: (query: { branchId?: string; page?: number; limit?: number } = {}) =>
+    apiRequestPaginated<HeldCart[]>('/sales/held-carts', { query }),
+
+  createHeldCart: (data: CreateHeldCartInput) =>
+    apiRequest<HeldCart>('/sales/held-carts', { method: 'POST', body: data }),
+
+  resumeHeldCart: (id: string) =>
+    apiRequest<HeldCart>(`/sales/held-carts/${id}/resume`, { method: 'POST' }),
+
+  deleteHeldCart: (id: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(`/sales/held-carts/${id}`, { method: 'DELETE' }),
+
+  getCurrentShift: (branchId?: string) =>
+    apiRequest<ShiftSummary | null>('/sales/shifts/current', {
+      query: branchId ? { branchId } : undefined,
+    }),
+
+  openShift: (data: OpenShiftInput) =>
+    apiRequest<ShiftSummary>('/sales/shifts/open', { method: 'POST', body: data }),
 };

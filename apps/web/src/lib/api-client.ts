@@ -118,8 +118,14 @@ export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined | null>;
+  headers?: Record<string, string>;
   skipAuth?: boolean;
   retryOn401?: boolean;
+}
+
+export interface PaginatedResult<T> {
+  data: T;
+  meta?: ApiSuccessResponse<T>['meta'];
 }
 
 function buildUrl(
@@ -140,11 +146,23 @@ function buildUrl(
   return qs ? `${fullPath}?${qs}` : fullPath;
 }
 
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, query, skipAuth = false, retryOn401 = true } = options;
+async function fetchWithAuth(
+  path: string,
+  options: RequestOptions = {},
+  defaultAccept = 'application/json',
+): Promise<Response> {
+  const {
+    method = 'GET',
+    body,
+    query,
+    headers: extraHeaders,
+    skipAuth = false,
+    retryOn401 = true,
+  } = options;
 
   const headers: Record<string, string> = {
-    Accept: 'application/json',
+    Accept: defaultAccept,
+    ...extraHeaders,
   };
 
   if (body !== undefined) {
@@ -167,12 +185,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (response.status === 401 && !skipAuth && retryOn401 && !path.startsWith('/auth/')) {
     const refreshed = await performTokenRefresh();
     if (refreshed) {
-      return apiRequest<T>(path, { ...options, retryOn401: false });
+      return fetchWithAuth(path, { ...options, retryOn401: false }, defaultAccept);
     }
     notifyAuthFailure();
     throw new ApiError('Session expired. Please sign in again.', 401, 'UNAUTHORIZED');
   }
 
+  return response;
+}
+
+async function parseJsonEnvelope<T>(response: Response): Promise<ApiSuccessResponse<T>> {
   const contentType = response.headers.get('content-type') || '';
 
   if (!contentType.includes('application/json')) {
@@ -180,7 +202,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (!response.ok) {
       throw new ApiError(text || response.statusText, response.status);
     }
-    return text as unknown as T;
+    return { success: true, data: text as unknown as T };
   }
 
   const payload = (await response.json()) as ApiSuccessResponse<T> | ApiErrorResponse;
@@ -195,5 +217,39 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     );
   }
 
+  return payload;
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await fetchWithAuth(path, options);
+  const payload = await parseJsonEnvelope<T>(response);
   return payload.data;
+}
+
+export async function apiRequestPaginated<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<PaginatedResult<T>> {
+  const response = await fetchWithAuth(path, options);
+  const payload = await parseJsonEnvelope<T>(response);
+  return { data: payload.data, meta: payload.meta };
+}
+
+export async function apiDownloadBlob(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ blob: Blob; filename?: string }> {
+  const response = await fetchWithAuth(path, options, 'application/pdf, application/octet-stream');
+
+  if (!response.ok) {
+    await parseJsonEnvelope<unknown>(response);
+  }
+
+  const disposition = response.headers.get('content-disposition') || '';
+  const filenameMatch = disposition.match(/filename="?([^"]+)"?/i);
+  const blob = await response.blob();
+  return {
+    blob,
+    filename: filenameMatch?.[1],
+  };
 }

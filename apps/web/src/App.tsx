@@ -18,6 +18,7 @@ import { InventoryOperationsPage } from '@/pages/inventory/InventoryOperationsPa
 import { ShopSettingsPage } from '@/pages/settings/ShopSettingsPage';
 import { UsersSettingsPage } from '@/pages/settings/UsersSettingsPage';
 import { BranchesSettingsPage } from '@/pages/settings/BranchesSettingsPage';
+import { PosPage } from '@/pages/pos/PosPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -35,6 +36,15 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+
+      <Route
+        path="/pos"
+        element={
+          <ProtectedRoute anyPermission={[Permission.SALES_CREATE]}>
+            <PosPage />
+          </ProtectedRoute>
+        }
+      />
 
       <Route
         element={
