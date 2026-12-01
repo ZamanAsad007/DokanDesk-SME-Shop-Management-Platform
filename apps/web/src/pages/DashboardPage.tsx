@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   Package,
   Settings,
+  ShoppingCart,
 } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthContext';
 import { branchesApi, catalogApi, inventoryApi } from '@/lib/endpoints';
@@ -51,14 +52,24 @@ export function DashboardPage() {
         title={`Welcome back, ${user?.name ?? 'User'}`}
         description={`${tenant?.name ?? 'Your shop'} · Overview & quick catalog/inventory status`}
         actions={
-          hasPermission(Permission.CATALOG_MANAGE) ? (
-            <Button asChild size="sm">
-              <Link to="/catalog/products">
-                <Package className="h-4 w-4" />
-                Manage Products
-              </Link>
-            </Button>
-          ) : null
+          <div className="flex items-center gap-2">
+            {hasPermission(Permission.SALES_CREATE) ? (
+              <Button asChild size="sm">
+                <Link to="/pos">
+                  <ShoppingCart className="h-4 w-4" />
+                  Open POS
+                </Link>
+              </Button>
+            ) : null}
+            {hasPermission(Permission.CATALOG_MANAGE) ? (
+              <Button asChild size="sm" variant="outline">
+                <Link to="/catalog/products">
+                  <Package className="h-4 w-4" />
+                  Manage Products
+                </Link>
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
