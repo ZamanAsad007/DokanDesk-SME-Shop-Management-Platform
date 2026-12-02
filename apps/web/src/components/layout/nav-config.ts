@@ -4,13 +4,18 @@ import {
   Boxes,
   Building2,
   ClipboardList,
+  Clock,
   FileSpreadsheet,
+  FileText,
+  HandCoins,
   LayoutDashboard,
   Package,
+  Receipt,
   Settings,
   ShoppingCart,
   SlidersHorizontal,
   Tags,
+  Truck,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -41,6 +46,57 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/pos',
         icon: ShoppingCart,
         anyPermission: [Permission.SALES_CREATE],
+      },
+    ],
+  },
+  {
+    title: 'Sales & Shifts',
+    items: [
+      {
+        label: 'Sales History',
+        to: '/sales',
+        icon: Receipt,
+        anyPermission: [Permission.SALES_VIEW],
+      },
+      {
+        label: 'Shifts & Register',
+        to: '/shifts',
+        icon: Clock,
+        anyPermission: [Permission.SALES_SHIFT_MANAGE],
+      },
+    ],
+  },
+  {
+    title: 'Customers & Dues',
+    items: [
+      {
+        label: 'Customers',
+        to: '/customers',
+        icon: Users,
+        anyPermission: [Permission.CUSTOMERS_VIEW],
+      },
+      {
+        label: 'Due Aging',
+        to: '/customers/aging',
+        icon: HandCoins,
+        anyPermission: [Permission.CUSTOMERS_VIEW],
+      },
+    ],
+  },
+  {
+    title: 'Purchasing',
+    items: [
+      {
+        label: 'Suppliers & Payables',
+        to: '/purchasing/suppliers',
+        icon: Truck,
+        anyPermission: [Permission.PURCHASING_VIEW],
+      },
+      {
+        label: 'Purchase Invoices',
+        to: '/purchasing/invoices',
+        icon: FileText,
+        anyPermission: [Permission.PURCHASING_VIEW],
       },
     ],
   },

@@ -7,28 +7,55 @@ import type {
   Category,
   CsvImportReport,
   Customer,
+  CustomerAgingResponse,
+  CustomerLedgerEntry,
+  CustomerPayment,
+  CustomerStatementData,
   HeldCart,
   MeResponse,
   PaginationMeta,
+  PayablesReport,
   ProductDetail,
   ProductListItem,
+  PurchaseInvoice,
+  PurchaseReturn,
   SaleDetail,
+  SaleListItem,
+  SaleReturnDetail,
+  ShiftCashMovement,
   ShiftSummary,
+  ShiftZReport,
+  ShopAgingReport,
   StaffUser,
   StockAdjustmentItem,
   StockLevelItem,
   StockMovementItem,
   StockMovementType,
   StockTransferItem,
+  Supplier,
+  SupplierLedgerEntry,
+  SupplierPayment,
   TenantSettings,
   Unit,
 } from './types';
 import type {
+  CloseShiftInput,
+  CollectPaymentBodyInput,
   CreateCustomerInput,
+  CreateCustomerLedgerAdjustmentInput,
   CreateHeldCartInput,
+  CreatePurchaseInvoiceInput,
+  CreatePurchaseReturnInput,
   CreateSaleInput,
+  CreateSaleReturnInput,
+  CreateSupplierInput,
+  CreateSupplierPaymentInput,
   OpenShiftInput,
   Role,
+  ShiftCashMovementInput,
+  UpdateCustomerInput,
+  UpdateSupplierInput,
+  VoidSaleInput,
 } from '@dokandesk/shared';
 
 export const authApi = {
@@ -319,13 +346,150 @@ export const inventoryApi = {
 };
 
 export const customersApi = {
-  list: (query: { search?: string; hasDue?: boolean; isActive?: boolean; page?: number; limit?: number } = {}) =>
-    apiRequestPaginated<Customer[]>('/customers', { query }),
+  list: (
+    query: {
+      search?: string;
+      hasDue?: boolean;
+      isActive?: boolean;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<Customer[]>('/customers', { query }),
 
   getById: (id: string) => apiRequest<Customer>(`/customers/${id}`),
 
   create: (data: Partial<CreateCustomerInput> & { name: string }) =>
     apiRequest<Customer>('/customers', { method: 'POST', body: data }),
+
+  update: (id: string, data: UpdateCustomerInput) =>
+    apiRequest<Customer>(`/customers/${id}`, { method: 'PATCH', body: data }),
+
+  delete: (id: string) => apiRequest<Customer>(`/customers/${id}`, { method: 'DELETE' }),
+
+  getLedger: (
+    id: string,
+    query: {
+      type?: 'SALE_DUE' | 'PAYMENT' | 'RETURN' | 'ADJUSTMENT';
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<CustomerLedgerEntry[]>(`/customers/${id}/ledger`, { query }),
+
+  createAdjustment: (id: string, data: CreateCustomerLedgerAdjustmentInput) =>
+    apiRequest<{ entry: CustomerLedgerEntry; customer: Customer }>(`/customers/${id}/adjustments`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  collectPayment: (id: string, data: CollectPaymentBodyInput) =>
+    apiRequest<{
+      payment: CustomerPayment;
+      ledgerEntry: CustomerLedgerEntry;
+      customer: Customer;
+    }>(`/customers/${id}/payments`, { method: 'POST', body: data }),
+
+  listPayments: (
+    query: {
+      customerId?: string;
+      branchId?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<CustomerPayment[]>('/customers/payments', { query }),
+
+  getCustomerAging: (id: string, query: { asOfDate?: string; includeZeroBalance?: boolean } = {}) =>
+    apiRequest<CustomerAgingResponse>(`/customers/${id}/aging`, { query }),
+
+  getShopAging: (query: { asOfDate?: string; includeZeroBalance?: boolean } = {}) =>
+    apiRequest<ShopAgingReport>('/customers/aging', { query }),
+
+  getStatement: (id: string, query: { startDate?: string; endDate?: string } = {}) =>
+    apiRequest<CustomerStatementData>(`/customers/${id}/statement`, { query }),
+
+  downloadStatementPdf: (id: string, query: { startDate?: string; endDate?: string } = {}) =>
+    apiDownloadBlob(`/customers/${id}/statement/pdf`, { query }),
+};
+
+export const purchasingApi = {
+  listSuppliers: (
+    query: { search?: string; isActive?: boolean; page?: number; limit?: number } = {},
+  ) => apiRequestPaginated<Supplier[]>('/purchasing/suppliers', { query }),
+
+  getSupplier: (id: string) => apiRequest<Supplier>(`/purchasing/suppliers/${id}`),
+
+  createSupplier: (data: CreateSupplierInput) =>
+    apiRequest<Supplier>('/purchasing/suppliers', { method: 'POST', body: data }),
+
+  updateSupplier: (id: string, data: UpdateSupplierInput) =>
+    apiRequest<Supplier>(`/purchasing/suppliers/${id}`, { method: 'PUT', body: data }),
+
+  deleteSupplier: (id: string) =>
+    apiRequest<Supplier>(`/purchasing/suppliers/${id}`, { method: 'DELETE' }),
+
+  getSupplierLedger: (
+    id: string,
+    query: {
+      type?: 'INVOICE' | 'PAYMENT' | 'RETURN' | 'ADJUSTMENT';
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<SupplierLedgerEntry[]>(`/purchasing/suppliers/${id}/ledger`, { query }),
+
+  getPayables: () => apiRequest<PayablesReport>('/purchasing/payables'),
+
+  listInvoices: (
+    query: {
+      supplierId?: string;
+      branchId?: string;
+      status?: 'PENDING' | 'RECEIVED' | 'CANCELLED';
+      search?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<PurchaseInvoice[]>('/purchasing/invoices', { query }),
+
+  getInvoice: (id: string) => apiRequest<PurchaseInvoice>(`/purchasing/invoices/${id}`),
+
+  createInvoice: (data: CreatePurchaseInvoiceInput) =>
+    apiRequest<PurchaseInvoice>('/purchasing/invoices', { method: 'POST', body: data }),
+
+  listPayments: (
+    query: {
+      supplierId?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<SupplierPayment[]>('/purchasing/payments', { query }),
+
+  createPayment: (data: CreateSupplierPaymentInput) =>
+    apiRequest<SupplierPayment>('/purchasing/payments', { method: 'POST', body: data }),
+
+  listReturns: (
+    query: {
+      supplierId?: string;
+      branchId?: string;
+      purchaseInvoiceId?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<PurchaseReturn[]>('/purchasing/returns', { query }),
+
+  getReturn: (id: string) => apiRequest<PurchaseReturn>(`/purchasing/returns/${id}`),
+
+  createReturn: (data: CreatePurchaseReturnInput) =>
+    apiRequest<PurchaseReturn>('/purchasing/returns', { method: 'POST', body: data }),
 };
 
 export const salesApi = {
@@ -336,11 +500,31 @@ export const salesApi = {
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
     }),
 
+  listSales: (
+    query: {
+      branchId?: string;
+      customerId?: string;
+      cashierId?: string;
+      status?: 'COMPLETED' | 'VOIDED' | 'PARTIAL_RETURNED' | 'RETURNED';
+      search?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<SaleListItem[]>('/sales', { query }),
+
   getSale: (id: string) => apiRequest<SaleDetail>(`/sales/${id}`),
 
   getReceiptHtml: (id: string) => apiRequest<string>(`/sales/${id}/receipt`),
 
   downloadInvoicePdf: (id: string) => apiDownloadBlob(`/sales/${id}/pdf`),
+
+  createReturn: (id: string, data: CreateSaleReturnInput) =>
+    apiRequest<SaleReturnDetail>(`/sales/${id}/returns`, { method: 'POST', body: data }),
+
+  voidSale: (id: string, data: VoidSaleInput) =>
+    apiRequest<SaleDetail>(`/sales/${id}/void`, { method: 'POST', body: data }),
 
   listHeldCarts: (query: { branchId?: string; page?: number; limit?: number } = {}) =>
     apiRequestPaginated<HeldCart[]>('/sales/held-carts', { query }),
@@ -359,6 +543,30 @@ export const salesApi = {
       query: branchId ? { branchId } : undefined,
     }),
 
+  listShifts: (
+    query: {
+      branchId?: string;
+      status?: 'OPEN' | 'CLOSED';
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<ShiftSummary[]>('/sales/shifts', { query }),
+
   openShift: (data: OpenShiftInput) =>
     apiRequest<ShiftSummary>('/sales/shifts/open', { method: 'POST', body: data }),
+
+  recordShiftCashMovement: (shiftId: string, data: ShiftCashMovementInput) =>
+    apiRequest<ShiftCashMovement>(`/sales/shifts/${shiftId}/cash-movements`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  closeShift: (shiftId: string, data: CloseShiftInput) =>
+    apiRequest<{ shift: ShiftSummary; zReport: ShiftZReport }>(`/sales/shifts/${shiftId}/close`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  getShiftZReport: (shiftId: string) =>
+    apiRequest<ShiftZReport>(`/sales/shifts/${shiftId}/z-report`),
 };

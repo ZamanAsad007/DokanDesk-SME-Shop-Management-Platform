@@ -19,6 +19,16 @@ import { ShopSettingsPage } from '@/pages/settings/ShopSettingsPage';
 import { UsersSettingsPage } from '@/pages/settings/UsersSettingsPage';
 import { BranchesSettingsPage } from '@/pages/settings/BranchesSettingsPage';
 import { PosPage } from '@/pages/pos/PosPage';
+import { SuppliersPage } from '@/pages/purchasing/SuppliersPage';
+import { SupplierDetailPage } from '@/pages/purchasing/SupplierDetailPage';
+import { PurchaseInvoicesPage } from '@/pages/purchasing/PurchaseInvoicesPage';
+import { NewPurchaseInvoicePage } from '@/pages/purchasing/NewPurchaseInvoicePage';
+import { CustomersPage } from '@/pages/customers/CustomersPage';
+import { CustomerDetailPage } from '@/pages/customers/CustomerDetailPage';
+import { CustomerAgingPage } from '@/pages/customers/CustomerAgingPage';
+import { SalesHistoryPage } from '@/pages/sales/SalesHistoryPage';
+import { SaleDetailPage } from '@/pages/sales/SaleDetailPage';
+import { ShiftsPage } from '@/pages/shifts/ShiftsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -54,6 +64,89 @@ export function AppRoutes() {
         }
       >
         <Route path="/" element={<DashboardPage />} />
+
+        <Route
+          path="/sales"
+          element={
+            <ProtectedRoute anyPermission={[Permission.SALES_VIEW]}>
+              <SalesHistoryPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/sales/:id"
+          element={
+            <ProtectedRoute anyPermission={[Permission.SALES_VIEW]}>
+              <SaleDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/shifts"
+          element={
+            <ProtectedRoute anyPermission={[Permission.SALES_SHIFT_MANAGE]}>
+              <ShiftsPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/customers"
+          element={
+            <ProtectedRoute anyPermission={[Permission.CUSTOMERS_VIEW]}>
+              <CustomersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/customers/aging"
+          element={
+            <ProtectedRoute anyPermission={[Permission.CUSTOMERS_VIEW]}>
+              <CustomerAgingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/customers/:id"
+          element={
+            <ProtectedRoute anyPermission={[Permission.CUSTOMERS_VIEW]}>
+              <CustomerDetailPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/purchasing/suppliers"
+          element={
+            <ProtectedRoute anyPermission={[Permission.PURCHASING_VIEW]}>
+              <SuppliersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/purchasing/suppliers/:id"
+          element={
+            <ProtectedRoute anyPermission={[Permission.PURCHASING_VIEW]}>
+              <SupplierDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/purchasing/invoices"
+          element={
+            <ProtectedRoute anyPermission={[Permission.PURCHASING_VIEW]}>
+              <PurchaseInvoicesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/purchasing/invoices/new"
+          element={
+            <ProtectedRoute anyPermission={[Permission.PURCHASING_RECEIVE]}>
+              <NewPurchaseInvoicePage />
+            </ProtectedRoute>
+          }
+        />
 
         <Route
           path="/catalog/products"

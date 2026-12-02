@@ -38,6 +38,7 @@ export function OpenShiftDialog({ open, onOpenChange, branchId }: OpenShiftDialo
     onSuccess: () => {
       toast.success('Cashier shift opened');
       void queryClient.invalidateQueries({ queryKey: ['pos', 'current-shift'] });
+      void queryClient.invalidateQueries({ queryKey: ['sales', 'shifts'] });
       setOpeningFloat('0');
       setNotes('');
       onOpenChange(false);
