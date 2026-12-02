@@ -11,10 +11,16 @@ function labelsForRole(role: Role): string[] {
 }
 
 describe('Permission-aware navigation filtering', () => {
-  it('shows all catalog, inventory, POS, and settings routes to OWNER', () => {
+  it('shows all catalog, inventory, POS, purchasing, customers, sales, shifts, and settings routes to OWNER', () => {
     const labels = labelsForRole(Role.OWNER);
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('POS Terminal');
+    expect(labels).toContain('Sales History');
+    expect(labels).toContain('Shifts & Register');
+    expect(labels).toContain('Customers');
+    expect(labels).toContain('Due Aging');
+    expect(labels).toContain('Suppliers & Payables');
+    expect(labels).toContain('Purchase Invoices');
     expect(labels).toContain('Products');
     expect(labels).toContain('CSV Import / Export');
     expect(labels).toContain('Stock Levels');
@@ -23,25 +29,43 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Branches');
   });
 
-  it('allows CASHIER to access POS Terminal and Products while hiding inventory and settings', () => {
+  it('allows CASHIER to access POS, sales, shifts, customers, and products while hiding purchasing and settings', () => {
     const labels = labelsForRole(Role.CASHIER);
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('POS Terminal');
+    expect(labels).toContain('Sales History');
+    expect(labels).toContain('Shifts & Register');
+    expect(labels).toContain('Customers');
     expect(labels).toContain('Products');
+    expect(labels).not.toContain('Suppliers & Payables');
+    expect(labels).not.toContain('Purchase Invoices');
     expect(labels).not.toContain('CSV Import / Export');
     expect(labels).not.toContain('Stock Levels');
     expect(labels).not.toContain('Shop Profile');
     expect(labels).not.toContain('Staff & Roles');
   });
 
-  it('allows STOREKEEPER to manage catalog and inventory without POS or settings access', () => {
+  it('allows STOREKEEPER to manage catalog, inventory, and purchasing without POS, sales, or settings access', () => {
     const labels = labelsForRole(Role.STOREKEEPER);
     expect(labels).not.toContain('POS Terminal');
+    expect(labels).not.toContain('Sales History');
+    expect(labels).toContain('Suppliers & Payables');
+    expect(labels).toContain('Purchase Invoices');
     expect(labels).toContain('Products');
     expect(labels).toContain('CSV Import / Export');
     expect(labels).toContain('Stock Levels');
     expect(labels).toContain('Adjustments & Transfers');
     expect(labels).not.toContain('Shop Profile');
     expect(labels).not.toContain('Staff & Roles');
+  });
+
+  it('allows ACCOUNTANT to view purchasing and customers without POS or shift access', () => {
+    const labels = labelsForRole(Role.ACCOUNTANT);
+    expect(labels).toContain('Suppliers & Payables');
+    expect(labels).toContain('Purchase Invoices');
+    expect(labels).toContain('Customers');
+    expect(labels).toContain('Due Aging');
+    expect(labels).not.toContain('POS Terminal');
+    expect(labels).not.toContain('Shifts & Register');
   });
 });
