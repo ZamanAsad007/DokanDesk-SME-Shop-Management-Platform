@@ -41,6 +41,12 @@ export const TENANT_SCOPED_MODELS: readonly Prisma.ModelName[] = [
   'SalePayment',
   'SaleReturn',
   'SaleReturnItem',
+  'MoneyAccount',
+  'AccountTransaction',
+  'ExpenseCategory',
+  'Expense',
+  'ExpenseAttachment',
+  'ReportExport',
 ] as const;
 
 /**

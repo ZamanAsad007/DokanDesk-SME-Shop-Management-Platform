@@ -12,3 +12,5 @@ export * from './inventory/inventory.js';
 export * from './purchasing/purchasing.js';
 export * from './customers/customers.js';
 export * from './sales/sales.js';
+export * from './accounts/accounts.js';
+export * from './reports/reports.js';

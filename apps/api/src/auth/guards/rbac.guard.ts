@@ -7,9 +7,15 @@ import {
   Inject,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PERMISSIONS_KEY } from '../decorators/require-permissions.decorator.js';
+import { PERMISSIONS_KEY, ANY_PERMISSIONS_KEY } from '../decorators/require-permissions.decorator.js';
 import { ROLES_KEY } from '../decorators/require-roles.decorator.js';
-import { ApiErrorCode, hasAllPermissions, Permission, Role } from '@dokandesk/shared';
+import {
+  ApiErrorCode,
+  hasAllPermissions,
+  hasAnyPermission,
+  Permission,
+  Role,
+} from '@dokandesk/shared';
 
 @Injectable()
 export class RbacGuard implements CanActivate {
@@ -21,13 +27,18 @@ export class RbacGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
+    const requiredAnyPermissions = this.reflector.getAllAndOverride<Permission[] | undefined>(
+      ANY_PERMISSIONS_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
     const requiredRoles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
 
     // If route has no RBAC requirements, allow access
-    if (!requiredPermissions?.length && !requiredRoles?.length) {
+    if (!requiredPermissions?.length && !requiredAnyPermissions?.length && !requiredRoles?.length) {
       return true;
     }
 
@@ -52,13 +63,24 @@ export class RbacGuard implements CanActivate {
       }
     }
 
-    // Permission check if permissions are required
+    // Permission check if all permissions are required
     if (requiredPermissions?.length) {
       const hasPermissions = hasAllPermissions(user.role as Role, requiredPermissions);
       if (!hasPermissions) {
         throw new ForbiddenException({
           code: ApiErrorCode.FORBIDDEN,
           message: `Access denied. Missing required permissions: ${requiredPermissions.join(', ')}`,
+        });
+      }
+    }
+
+    // Permission check if any of the listed permissions is sufficient
+    if (requiredAnyPermissions?.length) {
+      const hasAny = hasAnyPermission(user.role as Role, requiredAnyPermissions);
+      if (!hasAny) {
+        throw new ForbiddenException({
+          code: ApiErrorCode.FORBIDDEN,
+          message: `Access denied. Requires one of permissions: ${requiredAnyPermissions.join(', ')}`,
         });
       }
     }

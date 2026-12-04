@@ -1,13 +1,20 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   BadRequestException,
   ConflictException,
   OnModuleInit,
 } from '@nestjs/common';
-import { CustomerLedgerEntryType, Prisma } from '@prisma/client';
+import {
+  AccountTransactionDirection,
+  AccountTransactionType,
+  CustomerLedgerEntryType,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
+import { AccountsService } from '../accounts/accounts.service.js';
 import {
   ApiErrorCode,
   checkCustomerCreditLimit,
@@ -49,6 +56,7 @@ export class CustomersService implements OnModuleInit {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CustomerStatementPdfService)
     private readonly statementPdfService: CustomerStatementPdfService,
+    @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -617,6 +625,22 @@ export class CustomersService implements OnModuleInit {
         where: { id: customerId },
         data: { current_due_paisa: balanceAfterBigInt },
       });
+
+      if (this.accountsService) {
+        await this.accountsService.recordByPaymentMethodInternal(tx, {
+          tenantId,
+          branchId: dto.branchId ?? null,
+          paymentMethod: dto.paymentMethod,
+          type: AccountTransactionType.CUSTOMER_COLLECTION,
+          direction: AccountTransactionDirection.INFLOW,
+          amountPaisa: dto.amountPaisa,
+          referenceType: 'CUSTOMER_PAYMENT',
+          referenceId: payment.id,
+          notes: `Customer collection ${receiptNumber}`,
+          occurredAt: dto.paymentDate ?? new Date(),
+          userId,
+        });
+      }
 
       await tx.auditLog.create({
         data: {

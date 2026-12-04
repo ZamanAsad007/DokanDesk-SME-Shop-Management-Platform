@@ -89,6 +89,12 @@ model Tenant {
   sale_payments         SalePayment[]
   sale_returns          SaleReturn[]
   sale_return_items     SaleReturnItem[]
+  money_accounts        MoneyAccount[]
+  account_transactions  AccountTransaction[]
+  expense_categories    ExpenseCategory[]
+  expenses              Expense[]
+  expense_attachments   ExpenseAttachment[]
+  report_exports        ReportExport[]
 
   @@map("tenants")
 }
@@ -277,6 +283,9 @@ model Branch {
   held_carts        HeldCart[]
   sales             Sale[]
   sale_returns      SaleReturn[]
+  money_accounts    MoneyAccount[]
+  account_transactions AccountTransaction[]
+  expenses          Expense[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -303,6 +312,7 @@ model User {
   audit_logs           AuditLog[]
   shifts               Shift[]
   sales                Sale[]
+  report_exports       ReportExport[]
 
   @@unique([tenant_id, email])
   @@index([tenant_id])
@@ -400,6 +410,7 @@ model StockMovement {
   @@index([tenant_id, branch_id, product_id])
   @@index([tenant_id, created_at])
   @@index([tenant_id, type])
+  @@index([tenant_id, product_id, type, created_at])
   @@map("stock_movements")
 }
 
@@ -419,6 +430,7 @@ model StockLevel {
   @@unique([tenant_id, branch_id, product_id])
   @@index([tenant_id])
   @@index([tenant_id, branch_id])
+  @@index([tenant_id, current_quantity])
   @@map("stock_levels")
 }
 
@@ -962,6 +974,8 @@ model Sale {
   @@unique([tenant_id, idempotency_key])
   @@index([tenant_id])
   @@index([tenant_id, branch_id, created_at])
+  @@index([tenant_id, status, created_at])
+  @@index([tenant_id, cashier_id, created_at])
   @@index([tenant_id, customer_id])
   @@index([tenant_id, status])
   @@map("sales")
@@ -995,6 +1009,7 @@ model SaleItem {
   @@index([tenant_id])
   @@index([sale_id])
   @@index([product_id])
+  @@index([tenant_id, product_id, created_at])
   @@map("sale_items")
 }
 
@@ -1011,6 +1026,7 @@ model SalePayment {
 
   @@index([tenant_id])
   @@index([sale_id])
+  @@index([tenant_id, method, created_at])
   @@map("sale_payments")
 }
 
@@ -1035,6 +1051,7 @@ model SaleReturn {
 
   @@unique([tenant_id, return_number])
   @@index([tenant_id])
+  @@index([tenant_id, created_at])
   @@index([sale_id])
   @@map("sale_returns")
 }
@@ -1058,4 +1075,206 @@ model SaleReturnItem {
   @@index([tenant_id])
   @@index([sale_return_id])
   @@map("sale_return_items")
+}
+
+// ================= ACCOUNTS & EXPENSES (PHASE 11) =================
+
+enum MoneyAccountType {
+  CASH
+  BANK
+  MOBILE_MONEY
+}
+
+enum AccountTransactionType {
+  OPENING
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER_IN
+  TRANSFER_OUT
+  EXPENSE
+  EXPENSE_REVERSAL
+  SALE_RECEIPT
+  SALE_REFUND
+  CUSTOMER_COLLECTION
+  SUPPLIER_PAYMENT
+  ADJUSTMENT
+}
+
+enum AccountTransactionDirection {
+  INFLOW
+  OUTFLOW
+}
+
+enum ExpenseStatus {
+  POSTED
+  VOIDED
+}
+
+enum ReportExportFormat {
+  CSV
+  PDF
+}
+
+enum ReportExportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model MoneyAccount {
+  id                    String           @id @default(uuid()) @db.Uuid
+  tenant_id             String           @db.Uuid
+  tenant                Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id             String?          @db.Uuid
+  branch                Branch?          @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  name                  String           @db.VarChar(128)
+  type                  MoneyAccountType
+  provider              String?          @db.VarChar(64)
+  account_number        String?          @db.VarChar(64)
+  opening_balance_paisa BigInt           @default(0)
+  current_balance_paisa BigInt           @default(0)
+  is_default            Boolean          @default(false)
+  is_active             Boolean          @default(true)
+  created_by            String?          @db.Uuid
+  created_at            DateTime         @default(now()) @db.Timestamptz
+  updated_at            DateTime         @updatedAt @db.Timestamptz
+
+  transactions          AccountTransaction[]
+  expenses              Expense[]
+
+  @@unique([tenant_id, name])
+  @@index([tenant_id])
+  @@index([tenant_id, type, is_default])
+  @@index([tenant_id, is_active])
+  @@map("money_accounts")
+}
+
+model AccountTransaction {
+  id                  String                      @id @default(uuid()) @db.Uuid
+  tenant_id           String                      @db.Uuid
+  tenant              Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  account_id          String                      @db.Uuid
+  account             MoneyAccount                @relation(fields: [account_id], references: [id], onDelete: Restrict)
+  branch_id           String?                     @db.Uuid
+  branch              Branch?                     @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  type                AccountTransactionType
+  direction           AccountTransactionDirection
+  amount_paisa        BigInt
+  signed_amount_paisa BigInt
+  balance_after_paisa BigInt
+  reference_type      String?                     @db.VarChar(64)
+  reference_id        String?                     @db.VarChar(128)
+  parent_entry_id     String?                     @db.Uuid
+  notes               String?                     @db.Text
+  occurred_at         DateTime                    @default(now()) @db.Timestamptz
+  created_by          String?                     @db.Uuid
+  created_at          DateTime                    @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([tenant_id, account_id, occurred_at])
+  @@index([tenant_id, occurred_at])
+  @@index([tenant_id, type, occurred_at])
+  @@map("account_transactions")
+}
+
+model ExpenseCategory {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenant_id   String    @db.Uuid
+  tenant      Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  name        String    @db.VarChar(128)
+  description String?   @db.Text
+  is_active   Boolean   @default(true)
+  created_at  DateTime  @default(now()) @db.Timestamptz
+  updated_at  DateTime  @updatedAt @db.Timestamptz
+
+  expenses    Expense[]
+
+  @@unique([tenant_id, name])
+  @@index([tenant_id])
+  @@map("expense_categories")
+}
+
+model Expense {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenant_id        String              @db.Uuid
+  tenant           Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id        String?             @db.Uuid
+  branch           Branch?             @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  category_id      String              @db.Uuid
+  category         ExpenseCategory     @relation(fields: [category_id], references: [id], onDelete: Restrict)
+  money_account_id String              @db.Uuid
+  money_account    MoneyAccount        @relation(fields: [money_account_id], references: [id], onDelete: Restrict)
+  expense_number   String              @db.VarChar(64)
+  title            String              @db.VarChar(191)
+  amount_paisa     BigInt
+  expense_date     DateTime            @default(now()) @db.Timestamptz
+  vendor_name      String?             @db.VarChar(128)
+  reference_number String?             @db.VarChar(128)
+  notes            String?             @db.Text
+  status           ExpenseStatus       @default(POSTED)
+  voided_at        DateTime?           @db.Timestamptz
+  voided_by        String?             @db.Uuid
+  void_reason      String?             @db.VarChar(255)
+  created_by       String?             @db.Uuid
+  created_at       DateTime            @default(now()) @db.Timestamptz
+  updated_at       DateTime            @updatedAt @db.Timestamptz
+
+  attachments      ExpenseAttachment[]
+
+  @@unique([tenant_id, expense_number])
+  @@index([tenant_id])
+  @@index([tenant_id, expense_date])
+  @@index([tenant_id, category_id, expense_date])
+  @@index([tenant_id, branch_id, expense_date])
+  @@index([tenant_id, status, expense_date])
+  @@map("expenses")
+}
+
+model ExpenseAttachment {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenant_id     String   @db.Uuid
+  tenant        Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  expense_id    String   @db.Uuid
+  expense       Expense  @relation(fields: [expense_id], references: [id], onDelete: Cascade)
+  filename      String   @db.VarChar(255)
+  original_name String   @db.VarChar(255)
+  mime_type     String   @db.VarChar(128)
+  size_bytes    Int
+  storage_path  String   @db.VarChar(512)
+  url           String   @db.VarChar(512)
+  created_by    String?  @db.Uuid
+  created_at    DateTime @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([expense_id])
+  @@map("expense_attachments")
+}
+
+model ReportExport {
+  id              String             @id @default(uuid()) @db.Uuid
+  tenant_id       String             @db.Uuid
+  tenant          Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  requested_by    String             @db.Uuid
+  user            User               @relation(fields: [requested_by], references: [id], onDelete: Cascade)
+  report_type     String             @db.VarChar(64)
+  format          ReportExportFormat
+  status          ReportExportStatus @default(PENDING)
+  filters         Json
+  job_id          String?            @db.VarChar(128)
+  file_name       String?            @db.VarChar(255)
+  file_path       String?            @db.VarChar(512)
+  mime_type       String?            @db.VarChar(128)
+  file_size_bytes Int?
+  row_count       Int?
+  error_message   String?            @db.Text
+  started_at      DateTime?          @db.Timestamptz
+  completed_at    DateTime?          @db.Timestamptz
+  created_at      DateTime           @default(now()) @db.Timestamptz
+  updated_at      DateTime           @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, created_at])
+  @@index([tenant_id, status])
+  @@index([tenant_id, requested_by, created_at])
+  @@map("report_exports")
 }

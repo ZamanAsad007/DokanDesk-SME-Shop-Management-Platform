@@ -1,12 +1,15 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   BadRequestException,
   ConflictException,
   OnModuleInit,
 } from '@nestjs/common';
 import {
+  AccountTransactionDirection,
+  AccountTransactionType,
   StockMovementType,
   PurchaseInvoiceStatus,
   SupplierLedgerEntryType,
@@ -14,6 +17,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { AccountsService } from '../accounts/accounts.service.js';
 import {
   calculatePurchaseInvoiceTotals,
   calculatePurchaseReturnTotals,
@@ -44,6 +48,7 @@ export class PurchasingService implements OnModuleInit {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(InventoryService) private readonly inventoryService: InventoryService,
+    @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -448,6 +453,22 @@ export class PurchasingService implements OnModuleInit {
             where: { id: dto.supplierId },
             data: { current_balance_paisa: balanceAfterPayment },
           });
+
+          if (this.accountsService) {
+            await this.accountsService.recordByPaymentMethodInternal(tx, {
+              tenantId,
+              branchId: dto.branchId,
+              paymentMethod: dto.paymentMethod ?? 'CASH',
+              type: AccountTransactionType.SUPPLIER_PAYMENT,
+              direction: AccountTransactionDirection.OUTFLOW,
+              amountPaisa: Number(paidAmountPaisa),
+              referenceType: 'SUPPLIER_PAYMENT',
+              referenceId: payment.id,
+              notes: `Payment for invoice ${invoice.invoice_number}`,
+              occurredAt: invoice.received_date ?? new Date(),
+              userId,
+            });
+          }
         } else {
           await tx.supplier.update({
             where: { id: dto.supplierId },
@@ -608,6 +629,21 @@ export class PurchasingService implements OnModuleInit {
         where: { id: dto.supplierId },
         data: { current_balance_paisa: balanceAfterPayment },
       });
+
+      if (this.accountsService) {
+        await this.accountsService.recordByPaymentMethodInternal(tx, {
+          tenantId,
+          paymentMethod: dto.paymentMethod,
+          type: AccountTransactionType.SUPPLIER_PAYMENT,
+          direction: AccountTransactionDirection.OUTFLOW,
+          amountPaisa: dto.amountPaisa,
+          referenceType: 'SUPPLIER_PAYMENT',
+          referenceId: payment.id,
+          notes: dto.notes ?? `Supplier payment ${paymentNumber}`,
+          occurredAt: dto.paymentDate ?? new Date(),
+          userId,
+        });
+      }
 
       return payment;
     });

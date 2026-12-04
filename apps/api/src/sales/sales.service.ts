@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   BadRequestException,
   ConflictException,
@@ -9,6 +10,8 @@ import {
 import { createHash } from 'crypto';
 import argon2 from 'argon2';
 import {
+  AccountTransactionDirection,
+  AccountTransactionType,
   CustomerLedgerEntryType,
   Prisma,
   SalePaymentMethod,
@@ -20,6 +23,7 @@ import {
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { CustomersService } from '../customers/customers.service.js';
+import { AccountsService } from '../accounts/accounts.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
   ApiErrorCode,
@@ -65,6 +69,7 @@ export class SalesService {
     @Inject(InventoryService) private readonly inventoryService: InventoryService,
     @Inject(CustomersService) private readonly customersService: CustomersService,
     @Inject(SaleInvoicePdfService) private readonly saleInvoicePdfService: SaleInvoicePdfService,
+    @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
   ) {}
 
   // ================= 1. CHECKOUT (TRANSACTIONAL) =================
@@ -318,6 +323,21 @@ export class SalesService {
               reference_number: p.referenceNumber ?? null,
             },
           });
+
+          if (p.method !== SalePaymentMethod.DUE && p.amountPaisa > 0 && this.accountsService) {
+            await this.accountsService.recordByPaymentMethodInternal(tx, {
+              tenantId,
+              branchId: branch.id,
+              paymentMethod: p.method,
+              type: AccountTransactionType.SALE_RECEIPT,
+              direction: AccountTransactionDirection.INFLOW,
+              amountPaisa: p.amountPaisa,
+              referenceType: 'SALE',
+              referenceId: sale.id,
+              notes: `POS Sale ${invoiceNumber}`,
+              userId: user.sub,
+            });
+          }
         }
 
         // 10. Append customer ledger row if due portion > 0 (enforces credit limit)
@@ -760,6 +780,21 @@ export class SalesService {
         });
       }
 
+      if (cashRefundPaisa > 0 && this.accountsService) {
+        await this.accountsService.recordByPaymentMethodInternal(tx, {
+          tenantId,
+          branchId: sale.branch_id,
+          paymentMethod: dto.refundMethod ?? SalePaymentMethod.CASH,
+          type: AccountTransactionType.SALE_REFUND,
+          direction: AccountTransactionDirection.OUTFLOW,
+          amountPaisa: cashRefundPaisa,
+          referenceType: 'SALE_RETURN',
+          referenceId: saleReturn.id,
+          notes: `Sale return refund ${returnNumber} (${sale.invoice_number})`,
+          userId: user.sub,
+        });
+      }
+
       // Check whether all items are now fully returned
       const updatedItems = await tx.saleItem.findMany({
         where: { sale_id: sale.id, tenant_id: tenantId },
@@ -817,7 +852,7 @@ export class SalesService {
 
       const sale = await tx.sale.findFirst({
         where: { id: saleId, tenant_id: tenantId },
-        include: { items: true, returns: true },
+        include: { items: true, payments: true, returns: true },
       });
       if (!sale) {
         throw new NotFoundException({
@@ -873,6 +908,27 @@ export class SalesService {
           notes: `Void invoice ${sale.invoice_number}: ${dto.reason}`,
           userId: user.sub,
         });
+      }
+
+      // Reverse non-due money account receipts posted by this sale
+      if (this.accountsService) {
+        for (const p of sale.payments) {
+          const amt = Number(p.amount_paisa);
+          if (p.method !== SalePaymentMethod.DUE && amt > 0) {
+            await this.accountsService.recordByPaymentMethodInternal(tx, {
+              tenantId,
+              branchId: sale.branch_id,
+              paymentMethod: p.method,
+              type: AccountTransactionType.SALE_REFUND,
+              direction: AccountTransactionDirection.OUTFLOW,
+              amountPaisa: amt,
+              referenceType: 'SALE_VOID',
+              referenceId: sale.id,
+              notes: `Void reversal for ${sale.invoice_number}: ${dto.reason}`,
+              userId: user.sub,
+            });
+          }
+        }
       }
 
       const voidedSale = await tx.sale.update({
