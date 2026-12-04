@@ -1,6 +1,21 @@
-import { Controller, Get, Query, UseGuards, Inject } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  ParseUUIDPipe,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Res,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiProduces } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { ReportsService } from './reports.service.js';
+import { ReportExportService } from './services/report-export.service.js';
 import {
   dashboardQuerySchema,
   reportDateRangeQuerySchema,
@@ -10,6 +25,8 @@ import {
   deadStockQuerySchema,
   lowStockReportQuerySchema,
   shiftReportQuerySchema,
+  createReportExportSchema,
+  reportExportQuerySchema,
 } from './dto/reports.dto.js';
 import type {
   DashboardQueryInput,
@@ -20,6 +37,8 @@ import type {
   DeadStockQueryInput,
   LowStockReportQueryInput,
   ShiftReportQueryInput,
+  CreateReportExportInput,
+  ReportExportQueryInput,
 } from './dto/reports.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RbacGuard } from '../auth/guards/rbac.guard.js';
@@ -36,7 +55,10 @@ import { Permission } from '@dokandesk/shared';
 @UseGuards(JwtAuthGuard, RbacGuard, BranchAccessGuard)
 @Controller('reports')
 export class ReportsController {
-  constructor(@Inject(ReportsService) private readonly reportsService: ReportsService) {}
+  constructor(
+    @Inject(ReportsService) private readonly reportsService: ReportsService,
+    @Inject(ReportExportService) private readonly reportExportService: ReportExportService,
+  ) {}
 
   @Get('catalog')
   @RequireAnyPermissions(
@@ -208,5 +230,75 @@ export class ReportsController {
     @Query(new ZodValidationPipe(shiftReportQuerySchema)) query: ShiftReportQueryInput,
   ) {
     return this.reportsService.getShiftReport(tenantId, user, query);
+  }
+
+  // ================= BACKGROUND REPORT EXPORTS (BULLMQ) =================
+
+  @Post('exports')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RequireAnyPermissions(
+    Permission.REPORTS_ALL,
+    Permission.REPORTS_FINANCIAL,
+    Permission.REPORTS_STOCK,
+    Permission.REPORTS_OWN_SHIFT,
+  )
+  @ApiOperation({ summary: 'Enqueue a background CSV or PDF report export job via BullMQ' })
+  async createExport(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Body(new ZodValidationPipe(createReportExportSchema)) dto: CreateReportExportInput,
+  ) {
+    return this.reportExportService.enqueueExport(tenantId, user, dto);
+  }
+
+  @Get('exports')
+  @RequireAnyPermissions(
+    Permission.REPORTS_ALL,
+    Permission.REPORTS_FINANCIAL,
+    Permission.REPORTS_STOCK,
+    Permission.REPORTS_OWN_SHIFT,
+  )
+  @ApiOperation({ summary: 'List background report export jobs for this tenant' })
+  async listExports(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(reportExportQuerySchema)) query: ReportExportQueryInput,
+  ) {
+    return this.reportExportService.listExports(tenantId, query);
+  }
+
+  @Get('exports/:id')
+  @RequireAnyPermissions(
+    Permission.REPORTS_ALL,
+    Permission.REPORTS_FINANCIAL,
+    Permission.REPORTS_STOCK,
+    Permission.REPORTS_OWN_SHIFT,
+  )
+  @ApiOperation({ summary: 'Get status and metadata of a background report export job' })
+  async getExport(@CurrentTenant() tenantId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.reportExportService.getExportById(tenantId, id);
+  }
+
+  @Get('exports/:id/download')
+  @RequireAnyPermissions(
+    Permission.REPORTS_ALL,
+    Permission.REPORTS_FINANCIAL,
+    Permission.REPORTS_STOCK,
+    Permission.REPORTS_OWN_SHIFT,
+  )
+  @ApiProduces('text/csv', 'application/pdf')
+  @ApiOperation({ summary: 'Download completed CSV or PDF report export file' })
+  async downloadExport(
+    @CurrentTenant() tenantId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const { record, buffer } = await this.reportExportService.getExportFile(tenantId, id);
+    res.setHeader('Content-Type', record.mime_type || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${record.file_name || 'report-export'}"`,
+    );
+    res.setHeader('Content-Length', buffer.length.toString());
+    res.send(buffer);
   }
 }

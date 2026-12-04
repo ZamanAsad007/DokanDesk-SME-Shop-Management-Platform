@@ -10,7 +10,7 @@ import {
   TenantIsolationHarness,
 } from './harness/tenant-isolation.harness.js';
 import { PrismaService } from '../src/common/prisma/prisma.service.js';
-import { ApiErrorCode, Role, SalePaymentMethod } from '@dokandesk/shared';
+import { ApiErrorCode, ReportExportFormat, ReportType, Role, SalePaymentMethod } from '@dokandesk/shared';
 
 describe('Reports & Dashboard API (e2e)', () => {
   let app: INestApplication;
@@ -368,5 +368,84 @@ describe('Reports & Dashboard API (e2e)', () => {
     expect(betaDash.status).toBe(200);
     expect(betaDash.body.data.today.salesCount).toBe(0);
     expect(betaDash.body.data.lowStock.count).toBe(0);
+  });
+
+  it('processes CSV and PDF report exports asynchronously via BullMQ and enforces tenant isolation', async () => {
+    const pollUntilDone = async (exportId: string) => {
+      for (let i = 0; i < 40; i++) {
+        const res = await request(app.getHttpServer())
+          .get(`/api/v1/reports/exports/${exportId}`)
+          .set(harness.alpha.authHeaders);
+        expect(res.status).toBe(200);
+        if (res.body.data.status === 'COMPLETED' || res.body.data.status === 'FAILED') {
+          return res.body.data;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error(`Export ${exportId} timed out`);
+    };
+
+    // 1. Enqueue CSV export for SALES_BY_PRODUCT
+    const csvReq = await request(app.getHttpServer())
+      .post('/api/v1/reports/exports')
+      .set(harness.alpha.authHeaders)
+      .send({
+        reportType: ReportType.SALES_BY_PRODUCT,
+        format: ReportExportFormat.CSV,
+        filters: {},
+      });
+    expect(csvReq.status).toBe(202);
+    const csvJobId = csvReq.body.data.id;
+
+    const csvJob = await pollUntilDone(csvJobId);
+    expect(csvJob.status).toBe('COMPLETED');
+    expect(csvJob.row_count).toBe(1);
+
+    const csvDownload = await request(app.getHttpServer())
+      .get(`/api/v1/reports/exports/${csvJobId}/download`)
+      .set(harness.alpha.authHeaders);
+    expect(csvDownload.status).toBe(200);
+    expect(csvDownload.headers['content-type']).toContain('text/csv');
+    expect(csvDownload.text).toContain('Mango Juice 1L');
+
+    // 2. Enqueue PDF export for PROFIT_AND_LOSS
+    const pdfReq = await request(app.getHttpServer())
+      .post('/api/v1/reports/exports')
+      .set('Authorization', accountantToken)
+      .set('x-tenant-id', harness.alpha.tenantId)
+      .send({
+        reportType: ReportType.PROFIT_AND_LOSS,
+        format: ReportExportFormat.PDF,
+        filters: {},
+      });
+    expect(pdfReq.status).toBe(202);
+    const pdfJobId = pdfReq.body.data.id;
+
+    const pdfJob = await pollUntilDone(pdfJobId);
+    expect(pdfJob.status).toBe('COMPLETED');
+
+    const pdfDownload = await request(app.getHttpServer())
+      .get(`/api/v1/reports/exports/${pdfJobId}/download`)
+      .set(harness.alpha.authHeaders);
+    expect(pdfDownload.status).toBe(200);
+    expect(pdfDownload.headers['content-type']).toBe('application/pdf');
+    expect(Buffer.from(pdfDownload.body).subarray(0, 5).toString('utf-8')).toBe('%PDF-');
+
+    // 3. Storekeeper cannot enqueue financial export (PROFIT_AND_LOSS)
+    const skForbidden = await request(app.getHttpServer())
+      .post('/api/v1/reports/exports')
+      .set('Authorization', storekeeperToken)
+      .set('x-tenant-id', harness.alpha.tenantId)
+      .send({
+        reportType: ReportType.PROFIT_AND_LOSS,
+        format: ReportExportFormat.CSV,
+      });
+    expect(skForbidden.status).toBe(403);
+
+    // 4. Tenant Beta cannot see or download Tenant Alpha's export
+    const betaDownload = await request(app.getHttpServer())
+      .get(`/api/v1/reports/exports/${csvJobId}/download`)
+      .set(harness.beta.authHeaders);
+    expect(betaDownload.status).toBe(404);
   });
 });
