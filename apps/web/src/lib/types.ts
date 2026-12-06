@@ -1,4 +1,14 @@
-import type { Permission, Role } from '@dokandesk/shared';
+import type {
+  AccountTransactionDirection,
+  AccountTransactionType,
+  ExpenseStatus,
+  MoneyAccountType,
+  Permission,
+  ReportExportFormat,
+  ReportExportStatus,
+  ReportType,
+  Role,
+} from '@dokandesk/shared';
 
 export interface AuthTokens {
   accessToken: string;
@@ -678,4 +688,469 @@ export interface CustomerStatementData {
     balanceAfterPaisa: number;
   }>;
   generatedAt: string;
+}
+
+// ================= ACCOUNTS, EXPENSES, CASH BOOK & P&L =================
+
+export interface MoneyAccount {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  name: string;
+  type: MoneyAccountType;
+  provider: string | null;
+  account_number: string | null;
+  opening_balance_paisa: number;
+  current_balance_paisa: number;
+  is_default: boolean;
+  is_active: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  branch?: { id: string; name: string; code: string } | null;
+}
+
+export interface MoneyAccountsSummary {
+  cashTotalPaisa: number;
+  bankTotalPaisa: number;
+  mobileMoneyTotalPaisa: number;
+  totalBalancePaisa: number;
+}
+
+export interface MoneyAccountsListResponse {
+  accounts: MoneyAccount[];
+  summary: MoneyAccountsSummary;
+}
+
+export interface AccountTransaction {
+  id: string;
+  tenant_id: string;
+  account_id: string;
+  branch_id: string | null;
+  type: AccountTransactionType;
+  direction: AccountTransactionDirection;
+  amount_paisa: number;
+  signed_amount_paisa: number;
+  balance_after_paisa: number;
+  reference_type: string | null;
+  reference_id: string | null;
+  parent_entry_id: string | null;
+  notes: string | null;
+  occurred_at: string;
+  created_by: string | null;
+  created_at: string;
+  account?: { id: string; name: string; type: MoneyAccountType };
+  branch?: { id: string; name: string; code: string } | null;
+}
+
+export interface ExpenseCategory {
+  id: string;
+  tenant_id: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  _count?: { expenses: number };
+}
+
+export interface ExpenseAttachment {
+  id: string;
+  tenant_id: string;
+  expense_id: string;
+  filename: string;
+  original_name: string;
+  mime_type: string;
+  size_bytes: number;
+  storage_path?: string;
+  url: string;
+  created_by?: string | null;
+  created_at: string;
+}
+
+export interface Expense {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  category_id: string;
+  money_account_id: string;
+  expense_number: string;
+  title: string;
+  amount_paisa: number;
+  expense_date: string;
+  vendor_name: string | null;
+  reference_number: string | null;
+  notes: string | null;
+  status: ExpenseStatus;
+  voided_at: string | null;
+  voided_by?: string | null;
+  void_reason: string | null;
+  created_at: string;
+  category?: { id: string; name: string };
+  money_account?: { id: string; name: string; type: MoneyAccountType };
+  branch?: { id: string; name: string; code: string } | null;
+  attachments?: ExpenseAttachment[];
+}
+
+export interface ExpenseListMeta extends PaginationMeta {
+  postedTotalPaisa?: number;
+}
+
+export interface CashBookResponse {
+  accounts: Array<{
+    id: string;
+    name: string;
+    type: MoneyAccountType;
+    current_balance_paisa: number;
+  }>;
+  summary: {
+    openingBalancePaisa: number;
+    totalInflowPaisa: number;
+    totalOutflowPaisa: number;
+    netChangePaisa: number;
+    closingBalancePaisa: number;
+  };
+  entries: AccountTransaction[];
+  meta: PaginationMeta;
+}
+
+export interface DayBookResponse {
+  date: string;
+  branchId: string | null;
+  sales: {
+    count: number;
+    subtotalPaisa: number;
+    discountPaisa: number;
+    vatPaisa: number;
+    totalPaisa: number;
+    paidPaisa: number;
+    duePaisa: number;
+  };
+  saleReturns: {
+    count: number;
+    totalPaisa: number;
+    cashRefundPaisa: number;
+    dueReversedPaisa: number;
+  };
+  customerCollections: {
+    count: number;
+    totalPaisa: number;
+  };
+  purchases: {
+    count: number;
+    totalPaisa: number;
+    paidPaisa: number;
+  };
+  supplierPayments: {
+    count: number;
+    totalPaisa: number;
+  };
+  expenses: {
+    count: number;
+    totalPaisa: number;
+  };
+  cashFlow: {
+    totalInflowsPaisa: number;
+    totalOutflowsPaisa: number;
+    netCashFlowPaisa: number;
+  };
+  transactions: AccountTransaction[];
+}
+
+export interface SimplePnlResponse {
+  period: {
+    startDate: string | null;
+    endDate: string | null;
+    branchId: string | null;
+  };
+  grossSalesPaisa: number;
+  saleReturnsPaisa: number;
+  netRevenuePaisa: number;
+  vatCollectedPaisa: number;
+  cogsPaisa: number;
+  grossProfitPaisa: number;
+  grossMarginPercent: number;
+  expensesPaisa: number;
+  netProfitPaisa: number;
+  netMarginPercent: number;
+  expensesByCategory: Array<{
+    categoryId: string;
+    categoryName: string;
+    totalPaisa: number;
+  }>;
+}
+
+export interface ReceivablesPayablesSummary {
+  totalCustomerReceivablesPaisa: number;
+  totalCustomerAdvancePaisa: number;
+  customersWithDueCount: number;
+  totalSupplierPayablesPaisa: number;
+  totalSupplierAdvancePaisa: number;
+  suppliersWithPayableCount: number;
+  netPositionPaisa: number;
+}
+
+// ================= REPORTS & EXPORTS =================
+
+export interface ReportCatalogItem {
+  type: ReportType;
+  name: string;
+  category: string;
+  formats: ReportExportFormat[];
+  filters: string[];
+}
+
+export interface ProductSalesReportItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  categoryName: string;
+  quantitySold: number;
+  returnedQuantity: number;
+  netQuantity: number;
+  grossSalesPaisa: number;
+  discountPaisa: number;
+  vatPaisa: number;
+  netRevenuePaisa: number;
+  cogsPaisa: number;
+  grossProfitPaisa: number;
+  marginPercent: number;
+}
+
+export interface LowStockReportItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  branchId: string;
+  branchName: string;
+  currentQuantity: number;
+  reorderLevel: number;
+  shortfall: number;
+}
+
+export interface DashboardSummaryResponse {
+  today: {
+    salesCount: number;
+    grossSalesPaisa: number;
+    totalSalesPaisa: number;
+    vatPaisa: number;
+    returnsPaisa: number;
+    netSalesPaisa: number;
+    cogsPaisa: number;
+    grossProfitPaisa: number;
+    expensesPaisa: number;
+    profitPaisa: number;
+  };
+  cashInHandPaisa: number;
+  accountsSummary: MoneyAccountsSummary;
+  dues: {
+    totalCustomerReceivablesPaisa: number;
+    customersWithDueCount: number;
+    totalSupplierPayablesPaisa: number;
+    suppliersWithPayableCount: number;
+  };
+  lowStock: {
+    count: number;
+    items: LowStockReportItem[];
+  };
+  topProducts: ProductSalesReportItem[];
+  salesTrend: Array<{
+    date: string;
+    salesCount: number;
+    revenuePaisa: number;
+    profitPaisa: number;
+  }>;
+}
+
+export interface SalesByDayItem {
+  date: string;
+  salesCount: number;
+  grossSalesPaisa: number;
+  discountPaisa: number;
+  vatPaisa: number;
+  netSalesPaisa: number;
+  paidPaisa: number;
+  duePaisa: number;
+  cogsPaisa: number;
+  grossProfitPaisa: number;
+}
+
+export interface SalesByDayResponse {
+  items: SalesByDayItem[];
+  summary: Omit<SalesByDayItem, 'date'>;
+}
+
+export interface SalesByProductResponse {
+  items: ProductSalesReportItem[];
+  summary: {
+    totalProducts: number;
+    netQuantity: number;
+    netRevenuePaisa: number;
+    cogsPaisa: number;
+    grossProfitPaisa: number;
+  };
+}
+
+export interface SalesByCategoryItem {
+  categoryId: string | null;
+  categoryName: string;
+  productCount: number;
+  quantitySold: number;
+  netRevenuePaisa: number;
+  vatPaisa: number;
+  cogsPaisa: number;
+  grossProfitPaisa: number;
+}
+
+export interface SalesByCategoryResponse {
+  items: SalesByCategoryItem[];
+  summary: {
+    netRevenuePaisa: number;
+    cogsPaisa: number;
+    grossProfitPaisa: number;
+  };
+}
+
+export interface SalesByCashierItem {
+  cashierId: string;
+  cashierName: string;
+  cashierEmail: string;
+  salesCount: number;
+  voidedCount: number;
+  totalSalesPaisa: number;
+  discountPaisa: number;
+  vatPaisa: number;
+  paidPaisa: number;
+  duePaisa: number;
+}
+
+export interface SalesByCashierResponse {
+  items: SalesByCashierItem[];
+}
+
+export interface SalesByBranchItem {
+  branchId: string;
+  branchName: string;
+  branchCode: string;
+  salesCount: number;
+  netRevenuePaisa: number;
+  vatPaisa: number;
+  totalSalesPaisa: number;
+  cogsPaisa: number;
+  grossProfitPaisa: number;
+}
+
+export interface SalesByBranchResponse {
+  items: SalesByBranchItem[];
+}
+
+export interface StockValuationItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  categoryName: string;
+  branchId: string;
+  branchName: string;
+  currentQuantity: number;
+  unitCostPaisa: number;
+  sellingPricePaisa: number;
+  costValuationPaisa: number;
+  retailValuationPaisa: number;
+  potentialProfitPaisa: number;
+}
+
+export interface StockValuationResponse {
+  items: StockValuationItem[];
+  summary: {
+    skuCount: number;
+    totalUnits: number;
+    totalCostValuationPaisa: number;
+    totalRetailValuationPaisa: number;
+    totalPotentialProfitPaisa: number;
+  };
+}
+
+export interface DeadStockItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  branchId: string;
+  branchName: string;
+  currentQuantity: number;
+  costValuationPaisa: number;
+  lastSoldAt: string | null;
+  daysSinceLastSale: number | null;
+}
+
+export interface DeadStockResponse {
+  thresholdDays: number;
+  totalCount: number;
+  totalDeadStockValuePaisa: number;
+  items: DeadStockItem[];
+}
+
+export interface LowStockReportResponse {
+  totalCount: number;
+  items: LowStockReportItem[];
+}
+
+export interface VatSummaryResponse {
+  period: {
+    startDate: string | null;
+    endDate: string | null;
+    branchId: string | null;
+  };
+  grossTaxableSalesPaisa: number;
+  grossOutputVatPaisa: number;
+  returnedTaxablePaisa: number;
+  returnedVatPaisa: number;
+  netOutputVatPaisa: number;
+  inputVatPaisa: number;
+  netVatPayablePaisa: number;
+  byRate: Array<{
+    vatRatePercent: number;
+    taxableSalesPaisa: number;
+    outputVatPaisa: number;
+  }>;
+}
+
+export interface SupplierPayablesReportResponse {
+  summary: {
+    supplierCount: number;
+    suppliersWithPayableCount: number;
+    totalPayablePaisa: number;
+    totalAdvancePaisa: number;
+  };
+  items: Array<{
+    supplierId: string;
+    name: string;
+    contactPerson: string | null;
+    phone: string | null;
+    openingBalancePaisa: number;
+    currentBalancePaisa: number;
+  }>;
+}
+
+export interface ShiftReportItem extends ShiftSummary {
+  _count?: { sales: number };
+}
+
+export interface ReportExportRecord {
+  id: string;
+  tenant_id: string;
+  requested_by: string;
+  report_type: ReportType;
+  format: ReportExportFormat;
+  status: ReportExportStatus;
+  filters: Record<string, unknown>;
+  job_id: string | null;
+  file_name: string | null;
+  mime_type: string | null;
+  file_size_bytes: number | null;
+  row_count: number | null;
+  error_message: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
 }
