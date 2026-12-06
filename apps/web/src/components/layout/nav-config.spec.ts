@@ -15,6 +15,10 @@ describe('Permission-aware navigation filtering', () => {
     const labels = labelsForRole(Role.OWNER);
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('POS Terminal');
+    expect(labels).toContain('Reports Hub');
+    expect(labels).toContain('Expenses');
+    expect(labels).toContain('Money Accounts');
+    expect(labels).toContain('Cash Book & P&L');
     expect(labels).toContain('Sales History');
     expect(labels).toContain('Shifts & Register');
     expect(labels).toContain('Customers');
@@ -33,6 +37,10 @@ describe('Permission-aware navigation filtering', () => {
     const labels = labelsForRole(Role.CASHIER);
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('POS Terminal');
+    expect(labels).toContain('Reports Hub');
+    expect(labels).not.toContain('Expenses');
+    expect(labels).not.toContain('Money Accounts');
+    expect(labels).not.toContain('Cash Book & P&L');
     expect(labels).toContain('Sales History');
     expect(labels).toContain('Shifts & Register');
     expect(labels).toContain('Customers');
@@ -49,6 +57,9 @@ describe('Permission-aware navigation filtering', () => {
     const labels = labelsForRole(Role.STOREKEEPER);
     expect(labels).not.toContain('POS Terminal');
     expect(labels).not.toContain('Sales History');
+    expect(labels).toContain('Reports Hub');
+    expect(labels).not.toContain('Expenses');
+    expect(labels).not.toContain('Money Accounts');
     expect(labels).toContain('Suppliers & Payables');
     expect(labels).toContain('Purchase Invoices');
     expect(labels).toContain('Products');
@@ -59,8 +70,12 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).not.toContain('Staff & Roles');
   });
 
-  it('allows ACCOUNTANT to view purchasing and customers without POS or shift access', () => {
+  it('allows ACCOUNTANT to view purchasing, customers, accounts, and reports without POS or shift access', () => {
     const labels = labelsForRole(Role.ACCOUNTANT);
+    expect(labels).toContain('Reports Hub');
+    expect(labels).toContain('Expenses');
+    expect(labels).toContain('Money Accounts');
+    expect(labels).toContain('Cash Book & P&L');
     expect(labels).toContain('Suppliers & Payables');
     expect(labels).toContain('Purchase Invoices');
     expect(labels).toContain('Customers');

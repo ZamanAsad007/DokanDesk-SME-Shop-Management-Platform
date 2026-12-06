@@ -1,9 +1,11 @@
 import { apiDownloadBlob, apiRequest, apiRequestPaginated } from './api-client';
 import type {
+  AccountTransaction,
   AuthResponse,
   AuthTokens,
   Branch,
   Brand,
+  CashBookResponse,
   Category,
   CsvImportReport,
   Customer,
@@ -11,50 +13,89 @@ import type {
   CustomerLedgerEntry,
   CustomerPayment,
   CustomerStatementData,
+  DashboardSummaryResponse,
+  DayBookResponse,
+  DeadStockResponse,
+  Expense,
+  ExpenseAttachment,
+  ExpenseCategory,
   HeldCart,
+  LowStockReportResponse,
   MeResponse,
+  MoneyAccount,
+  MoneyAccountsListResponse,
   PaginationMeta,
   PayablesReport,
   ProductDetail,
   ProductListItem,
   PurchaseInvoice,
   PurchaseReturn,
+  ReceivablesPayablesSummary,
+  ReportCatalogItem,
+  ReportExportRecord,
   SaleDetail,
   SaleListItem,
   SaleReturnDetail,
+  SalesByBranchResponse,
+  SalesByCashierResponse,
+  SalesByCategoryResponse,
+  SalesByDayResponse,
+  SalesByProductResponse,
   ShiftCashMovement,
+  ShiftReportItem,
   ShiftSummary,
   ShiftZReport,
   ShopAgingReport,
+  SimplePnlResponse,
   StaffUser,
   StockAdjustmentItem,
   StockLevelItem,
   StockMovementItem,
   StockMovementType,
   StockTransferItem,
+  StockValuationResponse,
   Supplier,
   SupplierLedgerEntry,
+  SupplierPayablesReportResponse,
   SupplierPayment,
   TenantSettings,
   Unit,
+  VatSummaryResponse,
 } from './types';
 import type {
+  AccountTransactionDirection,
+  AccountTransactionType,
   CloseShiftInput,
   CollectPaymentBodyInput,
+  CreateAccountTransactionInput,
   CreateCustomerInput,
   CreateCustomerLedgerAdjustmentInput,
+  CreateExpenseCategoryInput,
+  CreateExpenseInput,
   CreateHeldCartInput,
+  CreateMoneyAccountInput,
   CreatePurchaseInvoiceInput,
   CreatePurchaseReturnInput,
+  CreateReportExportInput,
   CreateSaleInput,
   CreateSaleReturnInput,
   CreateSupplierInput,
   CreateSupplierPaymentInput,
+  ExpenseStatus,
+  MoneyAccountType,
   OpenShiftInput,
+  ReportExportFormat,
+  ReportExportStatus,
+  ReportType,
   Role,
   ShiftCashMovementInput,
+  TransferMoneyAccountsInput,
   UpdateCustomerInput,
+  UpdateExpenseCategoryInput,
+  UpdateMoneyAccountInput,
   UpdateSupplierInput,
+  UploadExpenseAttachmentInput,
+  VoidExpenseInput,
   VoidSaleInput,
 } from '@dokandesk/shared';
 
@@ -569,4 +610,215 @@ export const salesApi = {
 
   getShiftZReport: (shiftId: string) =>
     apiRequest<ShiftZReport>(`/sales/shifts/${shiftId}/z-report`),
+};
+
+export const accountsApi = {
+  listMoneyAccounts: (
+    query: { type?: MoneyAccountType; branchId?: string; isActive?: boolean } = {},
+  ) => apiRequest<MoneyAccountsListResponse>('/accounts/money-accounts', { query }),
+
+  getMoneyAccount: (id: string) => apiRequest<MoneyAccount>(`/accounts/money-accounts/${id}`),
+
+  createMoneyAccount: (data: CreateMoneyAccountInput) =>
+    apiRequest<MoneyAccount>('/accounts/money-accounts', { method: 'POST', body: data }),
+
+  updateMoneyAccount: (id: string, data: UpdateMoneyAccountInput) =>
+    apiRequest<MoneyAccount>(`/accounts/money-accounts/${id}`, { method: 'PATCH', body: data }),
+
+  listAccountTransactions: (
+    id: string,
+    query: {
+      type?: AccountTransactionType;
+      direction?: AccountTransactionDirection;
+      branchId?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequestPaginated<AccountTransaction[]>(`/accounts/money-accounts/${id}/transactions`, {
+      query,
+    }),
+
+  recordManualTransaction: (id: string, data: CreateAccountTransactionInput) =>
+    apiRequest<AccountTransaction>(`/accounts/money-accounts/${id}/transactions`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  transferBetweenAccounts: (data: TransferMoneyAccountsInput) =>
+    apiRequest<{
+      transferId: string;
+      outTransaction: AccountTransaction;
+      inTransaction: AccountTransaction;
+    }>('/accounts/money-accounts/transfer', { method: 'POST', body: data }),
+
+  listExpenseCategories: (query: { search?: string; isActive?: boolean } = {}) =>
+    apiRequest<ExpenseCategory[]>('/accounts/expense-categories', { query }),
+
+  createExpenseCategory: (data: CreateExpenseCategoryInput) =>
+    apiRequest<ExpenseCategory>('/accounts/expense-categories', { method: 'POST', body: data }),
+
+  updateExpenseCategory: (id: string, data: UpdateExpenseCategoryInput) =>
+    apiRequest<ExpenseCategory>(`/accounts/expense-categories/${id}`, {
+      method: 'PATCH',
+      body: data,
+    }),
+
+  deleteExpenseCategory: (id: string) =>
+    apiRequest<ExpenseCategory | { deleted: boolean; id: string }>(
+      `/accounts/expense-categories/${id}`,
+      { method: 'DELETE' },
+    ),
+
+  listExpenses: (
+    query: {
+      categoryId?: string;
+      moneyAccountId?: string;
+      branchId?: string;
+      status?: ExpenseStatus;
+      search?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequestPaginated<Expense[]>('/accounts/expenses', { query }) as Promise<{
+      data: Expense[];
+      meta?: PaginationMeta & { postedTotalPaisa?: number };
+    }>,
+
+  getExpense: (id: string) => apiRequest<Expense>(`/accounts/expenses/${id}`),
+
+  createExpense: (data: CreateExpenseInput) =>
+    apiRequest<Expense>('/accounts/expenses', { method: 'POST', body: data }),
+
+  voidExpense: (id: string, data: VoidExpenseInput) =>
+    apiRequest<Expense>(`/accounts/expenses/${id}/void`, { method: 'POST', body: data }),
+
+  addExpenseAttachment: (id: string, data: UploadExpenseAttachmentInput) =>
+    apiRequest<ExpenseAttachment>(`/accounts/expenses/${id}/attachments`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  downloadExpenseAttachment: (id: string, attachmentId: string) =>
+    apiDownloadBlob(`/accounts/expenses/${id}/attachments/${attachmentId}/download`),
+
+  deleteExpenseAttachment: (id: string, attachmentId: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(
+      `/accounts/expenses/${id}/attachments/${attachmentId}`,
+      { method: 'DELETE' },
+    ),
+
+  getCashBook: (
+    query: {
+      accountId?: string;
+      accountType?: MoneyAccountType;
+      branchId?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequest<CashBookResponse>('/accounts/cash-book', { query }),
+
+  getDayBook: (query: { date?: string; branchId?: string } = {}) =>
+    apiRequest<DayBookResponse>('/accounts/day-book', { query }),
+
+  getSimplePnl: (query: { branchId?: string; startDate?: string; endDate?: string } = {}) =>
+    apiRequest<SimplePnlResponse>('/accounts/pnl', { query }),
+
+  getReceivablesPayables: () =>
+    apiRequest<ReceivablesPayablesSummary>('/accounts/receivables-payables'),
+};
+
+export const reportsApi = {
+  getCatalog: () => apiRequest<ReportCatalogItem[]>('/reports/catalog'),
+
+  getDashboard: (query: { branchId?: string; trendDays?: 7 | 30 } = {}) =>
+    apiRequest<DashboardSummaryResponse>('/reports/dashboard', { query }),
+
+  getSalesByDay: (query: { branchId?: string; startDate?: string; endDate?: string } = {}) =>
+    apiRequest<SalesByDayResponse>('/reports/sales/by-day', { query }),
+
+  getSalesByProduct: (
+    query: {
+      branchId?: string;
+      categoryId?: string;
+      startDate?: string;
+      endDate?: string;
+      sortBy?: 'revenue' | 'quantity' | 'profit';
+      limit?: number;
+    } = {},
+  ) => apiRequest<SalesByProductResponse>('/reports/sales/by-product', { query }),
+
+  getSalesByCategory: (query: { branchId?: string; startDate?: string; endDate?: string } = {}) =>
+    apiRequest<SalesByCategoryResponse>('/reports/sales/by-category', { query }),
+
+  getSalesByCashier: (
+    query: { branchId?: string; cashierId?: string; startDate?: string; endDate?: string } = {},
+  ) => apiRequest<SalesByCashierResponse>('/reports/sales/by-cashier', { query }),
+
+  getSalesByBranch: (query: { startDate?: string; endDate?: string } = {}) =>
+    apiRequest<SalesByBranchResponse>('/reports/sales/by-branch', { query }),
+
+  getProfitByProduct: (
+    query: {
+      branchId?: string;
+      categoryId?: string;
+      startDate?: string;
+      endDate?: string;
+      sortBy?: 'revenue' | 'quantity' | 'profit';
+      limit?: number;
+    } = {},
+  ) => apiRequest<SalesByProductResponse>('/reports/profit/by-product', { query }),
+
+  getStockValuation: (
+    query: { branchId?: string; categoryId?: string; includeZero?: boolean } = {},
+  ) => apiRequest<StockValuationResponse>('/reports/inventory/stock-valuation', { query }),
+
+  getDeadStock: (query: { branchId?: string; days?: number } = {}) =>
+    apiRequest<DeadStockResponse>('/reports/inventory/dead-stock', { query }),
+
+  getLowStock: (query: { branchId?: string } = {}) =>
+    apiRequest<LowStockReportResponse>('/reports/inventory/low-stock', { query }),
+
+  getVatSummary: (query: { branchId?: string; startDate?: string; endDate?: string } = {}) =>
+    apiRequest<VatSummaryResponse>('/reports/tax/vat-summary', { query }),
+
+  getDuesAging: () => apiRequest<ShopAgingReport>('/reports/customers/dues-aging'),
+
+  getSupplierPayables: () =>
+    apiRequest<SupplierPayablesReportResponse>('/reports/suppliers/payables'),
+
+  getShifts: (
+    query: {
+      branchId?: string;
+      cashierId?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<ShiftReportItem[]>('/reports/shifts', { query }),
+
+  createExport: (data: CreateReportExportInput) =>
+    apiRequest<ReportExportRecord>('/reports/exports', { method: 'POST', body: data }),
+
+  listExports: (
+    query: {
+      reportType?: ReportType;
+      status?: ReportExportStatus;
+      format?: ReportExportFormat;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<ReportExportRecord[]>('/reports/exports', { query }),
+
+  getExport: (id: string) => apiRequest<ReportExportRecord>(`/reports/exports/${id}`),
+
+  downloadExport: (id: string) => apiDownloadBlob(`/reports/exports/${id}/download`),
 };
