@@ -1,6 +1,8 @@
 import { Permission } from '@dokandesk/shared';
 import {
   ArrowLeftRight,
+  BarChart3,
+  BookOpen,
   Boxes,
   Building2,
   ClipboardList,
@@ -8,6 +10,7 @@ import {
   FileSpreadsheet,
   FileText,
   HandCoins,
+  Landmark,
   LayoutDashboard,
   Package,
   Receipt,
@@ -17,6 +20,7 @@ import {
   Tags,
   Truck,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -46,6 +50,40 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/pos',
         icon: ShoppingCart,
         anyPermission: [Permission.SALES_CREATE],
+      },
+      {
+        label: 'Reports Hub',
+        to: '/reports',
+        icon: BarChart3,
+        anyPermission: [
+          Permission.REPORTS_ALL,
+          Permission.REPORTS_FINANCIAL,
+          Permission.REPORTS_STOCK,
+          Permission.REPORTS_OWN_SHIFT,
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Finance & Accounts',
+    items: [
+      {
+        label: 'Expenses',
+        to: '/accounts/expenses',
+        icon: Wallet,
+        anyPermission: [Permission.EXPENSES_VIEW, Permission.EXPENSES_MANAGE],
+      },
+      {
+        label: 'Money Accounts',
+        to: '/accounts',
+        icon: Landmark,
+        anyPermission: [Permission.ACCOUNTS_VIEW, Permission.ACCOUNTS_MANAGE],
+      },
+      {
+        label: 'Cash Book & P&L',
+        to: '/accounts/cash-book',
+        icon: BookOpen,
+        anyPermission: [Permission.ACCOUNTS_VIEW],
       },
     ],
   },

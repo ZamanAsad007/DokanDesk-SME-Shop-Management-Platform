@@ -29,6 +29,10 @@ import { CustomerAgingPage } from '@/pages/customers/CustomerAgingPage';
 import { SalesHistoryPage } from '@/pages/sales/SalesHistoryPage';
 import { SaleDetailPage } from '@/pages/sales/SaleDetailPage';
 import { ShiftsPage } from '@/pages/shifts/ShiftsPage';
+import { ReportsHubPage } from '@/pages/reports/ReportsHubPage';
+import { ExpensesPage } from '@/pages/accounts/ExpensesPage';
+import { AccountsPage } from '@/pages/accounts/AccountsPage';
+import { CashBookPage } from '@/pages/accounts/CashBookPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -64,6 +68,47 @@ export function AppRoutes() {
         }
       >
         <Route path="/" element={<DashboardPage />} />
+
+        <Route
+          path="/reports"
+          element={
+            <ProtectedRoute
+              anyPermission={[
+                Permission.REPORTS_ALL,
+                Permission.REPORTS_FINANCIAL,
+                Permission.REPORTS_STOCK,
+                Permission.REPORTS_OWN_SHIFT,
+              ]}
+            >
+              <ReportsHubPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/accounts"
+          element={
+            <ProtectedRoute anyPermission={[Permission.ACCOUNTS_VIEW, Permission.ACCOUNTS_MANAGE]}>
+              <AccountsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/accounts/expenses"
+          element={
+            <ProtectedRoute anyPermission={[Permission.EXPENSES_VIEW, Permission.EXPENSES_MANAGE]}>
+              <ExpensesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/accounts/cash-book"
+          element={
+            <ProtectedRoute anyPermission={[Permission.ACCOUNTS_VIEW]}>
+              <CashBookPage />
+            </ProtectedRoute>
+          }
+        />
 
         <Route
           path="/sales"
