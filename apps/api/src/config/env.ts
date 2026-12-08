@@ -20,6 +20,12 @@ export const envSchema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
   WEB_ORIGIN: z.string().url('WEB_ORIGIN must be a valid URL'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM: z.string().default('noreply@dokandesk.local'),
+  SUPER_ADMIN_EMAILS: z.string().optional().default(''),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

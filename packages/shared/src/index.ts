@@ -14,3 +14,4 @@ export * from './customers/customers.js';
 export * from './sales/sales.js';
 export * from './accounts/accounts.js';
 export * from './reports/reports.js';
+export * from './platform/platform.js';
