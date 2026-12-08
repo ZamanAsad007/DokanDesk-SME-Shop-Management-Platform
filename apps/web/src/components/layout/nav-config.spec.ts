@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { getRolePermissions, Role, type Permission } from '@dokandesk/shared';
 import { NAV_GROUPS, filterNavGroupsByPermissions } from './nav-config';
 
-function labelsForRole(role: Role): string[] {
+function labelsForRole(role: Role, isSuperAdmin = false): string[] {
   const perms = getRolePermissions(role);
-  const groups = filterNavGroupsByPermissions(NAV_GROUPS, (required: readonly Permission[]) =>
-    required.some((p) => perms.includes(p)),
+  const groups = filterNavGroupsByPermissions(
+    NAV_GROUPS,
+    (required: readonly Permission[]) => required.some((p) => perms.includes(p)),
+    isSuperAdmin,
   );
   return groups.flatMap((g) => g.items.map((item) => item.label));
 }
@@ -31,6 +33,14 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Shop Profile');
     expect(labels).toContain('Staff & Roles');
     expect(labels).toContain('Branches');
+    expect(labels).toContain('Audit Logs');
+    expect(labels).toContain('Jobs & Reconciliation');
+    expect(labels).not.toContain('Super-Admin Console');
+  });
+
+  it('shows Super-Admin Console only when isSuperAdmin is true', () => {
+    const labels = labelsForRole(Role.OWNER, true);
+    expect(labels).toContain('Super-Admin Console');
   });
 
   it('allows CASHIER to access POS, sales, shifts, customers, and products while hiding purchasing and settings', () => {

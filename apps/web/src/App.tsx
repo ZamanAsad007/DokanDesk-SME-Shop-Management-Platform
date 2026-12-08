@@ -2,7 +2,9 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { Permission } from '@dokandesk/shared';
+import '@/i18n';
 import { AuthProvider } from '@/features/auth/AuthContext';
+import { ThemeProvider } from '@/features/theme/ThemeContext';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
 import { AppShell } from '@/components/layout/AppShell';
 import { LoginPage } from '@/pages/auth/LoginPage';
@@ -33,6 +35,9 @@ import { ReportsHubPage } from '@/pages/reports/ReportsHubPage';
 import { ExpensesPage } from '@/pages/accounts/ExpensesPage';
 import { AccountsPage } from '@/pages/accounts/AccountsPage';
 import { CashBookPage } from '@/pages/accounts/CashBookPage';
+import { AuditLogsPage } from '@/pages/platform/AuditLogsPage';
+import { JobsAndNotificationsPage } from '@/pages/platform/JobsAndNotificationsPage';
+import { SuperAdminPage } from '@/pages/super-admin/SuperAdminPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -273,6 +278,30 @@ export function AppRoutes() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/settings/audit-logs"
+          element={
+            <ProtectedRoute anyPermission={[Permission.AUDIT_VIEW]}>
+              <AuditLogsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/settings/jobs"
+          element={
+            <ProtectedRoute anyPermission={[Permission.SETTINGS_VIEW, Permission.REPORTS_ALL]}>
+              <JobsAndNotificationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/super-admin"
+          element={
+            <ProtectedRoute requireSuperAdmin>
+              <SuperAdminPage />
+            </ProtectedRoute>
+          }
+        />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -282,13 +311,15 @@ export function AppRoutes() {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
-        <Toaster position="top-right" richColors closeButton />
-      </AuthProvider>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+          <Toaster position="top-right" richColors closeButton />
+        </AuthProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 }

@@ -101,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         phone: me.phone,
         role: me.role,
         status: me.status,
+        isSuperAdmin: me.isSuperAdmin,
         permissions: me.permissions,
         branches: me.branches,
       });

@@ -1,6 +1,7 @@
 import { apiDownloadBlob, apiRequest, apiRequestPaginated } from './api-client';
 import type {
   AccountTransaction,
+  AuditLogItem,
   AuthResponse,
   AuthTokens,
   Branch,
@@ -24,13 +25,16 @@ import type {
   MeResponse,
   MoneyAccount,
   MoneyAccountsListResponse,
+  NotificationLogItem,
   PaginationMeta,
   PayablesReport,
+  PlanItem,
   ProductDetail,
   ProductListItem,
   PurchaseInvoice,
   PurchaseReturn,
   ReceivablesPayablesSummary,
+  ReconciliationRunItem,
   ReportCatalogItem,
   ReportExportRecord,
   SaleDetail,
@@ -54,6 +58,10 @@ import type {
   StockMovementType,
   StockTransferItem,
   StockValuationResponse,
+  SubscriptionSummary,
+  SuperAdminOverview,
+  SuperAdminTenantDetail,
+  SuperAdminTenantItem,
   Supplier,
   SupplierLedgerEntry,
   SupplierPayablesReportResponse,
@@ -74,6 +82,7 @@ import type {
   CreateExpenseInput,
   CreateHeldCartInput,
   CreateMoneyAccountInput,
+  CreatePlanInput,
   CreatePurchaseInvoiceInput,
   CreatePurchaseReturnInput,
   CreateReportExportInput,
@@ -82,7 +91,9 @@ import type {
   CreateSupplierInput,
   CreateSupplierPaymentInput,
   ExpenseStatus,
+  JobType,
   MoneyAccountType,
+  NotificationChannel,
   OpenShiftInput,
   ReportExportFormat,
   ReportExportStatus,
@@ -90,9 +101,11 @@ import type {
   Role,
   ShiftCashMovementInput,
   TransferMoneyAccountsInput,
+  TriggerJobInput,
   UpdateCustomerInput,
   UpdateExpenseCategoryInput,
   UpdateMoneyAccountInput,
+  UpdatePlanInput,
   UpdateSupplierInput,
   UploadExpenseAttachmentInput,
   VoidExpenseInput,
@@ -821,4 +834,90 @@ export const reportsApi = {
   getExport: (id: string) => apiRequest<ReportExportRecord>(`/reports/exports/${id}`),
 
   downloadExport: (id: string) => apiDownloadBlob(`/reports/exports/${id}/download`),
+};
+
+export const platformApi = {
+  listAuditLogs: (
+    query: {
+      userId?: string;
+      action?: string;
+      entityType?: string;
+      entityId?: string;
+      search?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequest<{ items: AuditLogItem[]; meta: PaginationMeta }>('/platform/audit-logs', { query }),
+
+  getSubscription: () => apiRequest<SubscriptionSummary>('/platform/subscription'),
+
+  downloadBackupZip: () => apiDownloadBlob('/platform/backup'),
+};
+
+export const jobsApi = {
+  listReconciliations: (query: { page?: number; limit?: number } = {}) =>
+    apiRequest<{ items: ReconciliationRunItem[]; meta: PaginationMeta }>('/jobs/reconciliations', {
+      query,
+    }),
+
+  runJob: (data: TriggerJobInput) =>
+    apiRequest<Record<string, unknown>>('/jobs/run', { method: 'POST', body: data }),
+};
+
+export const notificationsApi = {
+  listLogs: (
+    query: {
+      channel?: NotificationChannel;
+      type?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: NotificationLogItem[]; meta: PaginationMeta }>('/notifications/logs', {
+      query,
+    }),
+};
+
+export const superAdminApi = {
+  getOverview: () => apiRequest<SuperAdminOverview>('/super-admin/overview'),
+
+  listTenants: (
+    query: {
+      search?: string;
+      status?: 'ACTIVE' | 'SUSPENDED';
+      planId?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: SuperAdminTenantItem[]; meta: PaginationMeta }>('/super-admin/tenants', {
+      query,
+    }),
+
+  getTenant: (id: string) => apiRequest<SuperAdminTenantDetail>(`/super-admin/tenants/${id}`),
+
+  updateTenantPlan: (id: string, planId: string) =>
+    apiRequest<SuperAdminTenantItem>(`/super-admin/tenants/${id}/plan`, {
+      method: 'PATCH',
+      body: { planId },
+    }),
+
+  updateTenantStatus: (id: string, data: { status: 'ACTIVE' | 'SUSPENDED'; reason?: string }) =>
+    apiRequest<SuperAdminTenantItem>(`/super-admin/tenants/${id}/status`, {
+      method: 'PATCH',
+      body: data,
+    }),
+
+  listPlans: () => apiRequest<PlanItem[]>('/super-admin/plans'),
+
+  createPlan: (data: CreatePlanInput) =>
+    apiRequest<PlanItem>('/super-admin/plans', { method: 'POST', body: data }),
+
+  updatePlan: (id: string, data: UpdatePlanInput) =>
+    apiRequest<PlanItem>(`/super-admin/plans/${id}`, { method: 'PATCH', body: data }),
+
+  runPlatformJob: (data: { jobType: JobType; tenantId?: string; minDueDays?: number }) =>
+    apiRequest<Record<string, unknown>>('/super-admin/jobs/run', { method: 'POST', body: data }),
 };

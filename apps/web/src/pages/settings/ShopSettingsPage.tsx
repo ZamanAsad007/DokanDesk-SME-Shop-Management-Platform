@@ -1,13 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Permission } from '@dokandesk/shared';
-import { Save } from 'lucide-react';
+import { Download, Save, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
-import { tenantsApi } from '@/lib/endpoints';
+import { platformApi, tenantsApi } from '@/lib/endpoints';
 import { formatApiError } from '@/lib/api-client';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -30,13 +31,20 @@ const settingsSchema = z.object({
 type SettingsFormValues = z.infer<typeof settingsSchema>;
 
 export function ShopSettingsPage() {
+  const { t } = useTranslation();
   const { hasPermission, refreshProfile } = useAuth();
   const queryClient = useQueryClient();
   const canManage = hasPermission(Permission.SETTINGS_MANAGE);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
 
   const settingsQuery = useQuery({
     queryKey: ['tenants', 'settings'],
     queryFn: () => tenantsApi.getSettings(),
+  });
+
+  const subscriptionQuery = useQuery({
+    queryKey: ['platform', 'subscription'],
+    queryFn: () => platformApi.getSubscription(),
   });
 
   const form = useForm<SettingsFormValues>({
@@ -77,8 +85,11 @@ export function ShopSettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Shop Profile & Rules"
-        description="Configure your shop identity, currency, default VAT rate, and POS guardrails."
+        title={t('settings.shopTitle', 'Shop Profile & Rules')}
+        description={t(
+          'settings.shopDescription',
+          'Configure your shop identity, currency, default VAT rate, and POS guardrails.',
+        )}
         actions={
           settingsQuery.data ? (
             <Badge variant="outline">
@@ -198,6 +209,108 @@ export function ShopSettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-primary" />
+              <span>{t('settings.subscriptionTitle', 'Plan, Usage & Backup')}</span>
+            </CardTitle>
+            <CardDescription>
+              {t(
+                'settings.subscriptionDescription',
+                'Current subscription limits, enabled features, and full shop backup archive.',
+              )}
+            </CardDescription>
+          </div>
+          {canManage ? (
+            <Button
+              variant="outline"
+              disabled={
+                downloadingBackup ||
+                subscriptionQuery.data?.features?.backupExport === false
+              }
+              onClick={async () => {
+                setDownloadingBackup(true);
+                try {
+                  const { blob, filename } = await platformApi.downloadBackupZip();
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = filename || 'dokandesk-backup.zip';
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  URL.revokeObjectURL(url);
+                  toast.success('Backup ZIP downloaded');
+                } catch (err) {
+                  toast.error(formatApiError(err, 'Failed to download shop backup'));
+                } finally {
+                  setDownloadingBackup(false);
+                }
+              }}
+            >
+              <Download className="h-4 w-4" />
+              <span>
+                {downloadingBackup
+                  ? t('settings.downloadingBackup', 'Generating Backup...')
+                  : t('settings.downloadBackup', 'Download Backup (.zip)')}
+              </span>
+            </Button>
+          ) : null}
+        </CardHeader>
+        <CardContent>
+          {subscriptionQuery.isLoading ? (
+            <Skeleton className="h-20 w-full" />
+          ) : subscriptionQuery.data ? (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <div className="rounded-md border p-3">
+                  <p className="text-xs text-muted-foreground">Active Plan</p>
+                  <p className="mt-1 text-base font-bold">
+                    {subscriptionQuery.data.plan?.name ?? 'Standard'}
+                  </p>
+                  <Badge variant="secondary" className="mt-1 text-[10px]">
+                    {subscriptionQuery.data.plan?.code ?? 'DEFAULT'}
+                  </Badge>
+                </div>
+                <div className="rounded-md border p-3">
+                  <p className="text-xs text-muted-foreground">Branches</p>
+                  <p className="mt-1 text-base font-bold tabular-nums">
+                    {subscriptionQuery.data.usage.branches}
+                    {subscriptionQuery.data.plan
+                      ? ` / ${subscriptionQuery.data.plan.maxBranches}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="rounded-md border p-3">
+                  <p className="text-xs text-muted-foreground">Staff Users</p>
+                  <p className="mt-1 text-base font-bold tabular-nums">
+                    {subscriptionQuery.data.usage.users}
+                    {subscriptionQuery.data.plan ? ` / ${subscriptionQuery.data.plan.maxUsers}` : ''}
+                  </p>
+                </div>
+                <div className="rounded-md border p-3">
+                  <p className="text-xs text-muted-foreground">Products</p>
+                  <p className="mt-1 text-base font-bold tabular-nums">
+                    {subscriptionQuery.data.usage.products}
+                    {subscriptionQuery.data.plan
+                      ? ` / ${subscriptionQuery.data.plan.maxProducts}`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              {subscriptionQuery.data.features.backupExport === false ? (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  Data backup export is disabled on your current plan. Upgrade to enable ZIP
+                  backups.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
     </div>
   );
 }

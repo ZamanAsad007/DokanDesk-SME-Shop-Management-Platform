@@ -8,10 +8,15 @@ import { Skeleton } from '@/components/ui/skeleton';
 interface ProtectedRouteProps {
   children: ReactNode;
   anyPermission?: readonly Permission[];
+  requireSuperAdmin?: boolean;
 }
 
-export function ProtectedRoute({ children, anyPermission }: ProtectedRouteProps) {
-  const { isLoading, isAuthenticated, hasAnyPermission } = useAuth();
+export function ProtectedRoute({
+  children,
+  anyPermission,
+  requireSuperAdmin,
+}: ProtectedRouteProps) {
+  const { user, isLoading, isAuthenticated, hasAnyPermission } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -28,6 +33,20 @@ export function ProtectedRoute({ children, anyPermission }: ProtectedRouteProps)
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+
+  if (requireSuperAdmin && !user?.isSuperAdmin) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-lg border bg-card p-10 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+          <ShieldAlert className="h-6 w-6" />
+        </div>
+        <h2 className="mt-4 text-lg font-semibold">Super-Admin Access Required</h2>
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">
+          This area is restricted to platform super-administrators.
+        </p>
+      </div>
+    );
   }
 
   if (anyPermission && anyPermission.length > 0 && !hasAnyPermission(anyPermission)) {
