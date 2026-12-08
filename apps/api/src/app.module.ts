@@ -14,6 +14,9 @@ import { CustomersModule } from './customers/customers.module.js';
 import { SalesModule } from './sales/sales.module.js';
 import { AccountsModule } from './accounts/accounts.module.js';
 import { ReportsModule } from './reports/reports.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
+import { PlatformModule } from './platform/platform.module.js';
 import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
 
 @Module({
@@ -33,6 +36,9 @@ import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
     SalesModule,
     AccountsModule,
     ReportsModule,
+    NotificationsModule,
+    JobsModule,
+    PlatformModule,
   ],
   controllers: [],
   providers: [],

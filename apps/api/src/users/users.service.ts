@@ -4,16 +4,21 @@ import {
   NotFoundException,
   BadRequestException,
   Inject,
+  Optional,
 } from '@nestjs/common';
 import argon2 from 'argon2';
 import { PrismaService } from '../common/prisma/prisma.service.js';
+import { PlanLimitsService } from '../common/platform/plan-limits.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { ApiErrorCode, getRolePermissions, Role } from '@dokandesk/shared';
 
 @Injectable()
 export class UsersService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(PlanLimitsService) private readonly planLimits?: PlanLimitsService,
+  ) {}
 
   async listUsers(tenantId: string, page = 1, limit = 20) {
     const skip = (page - 1) * limit;
@@ -94,6 +99,8 @@ export class UsersService {
   }
 
   async createUser(tenantId: string, creatorId: string, dto: CreateUserDto) {
+    await this.planLimits?.assertCanCreateUser(tenantId);
+
     const existing = await this.prisma.user.findFirst({
       where: { tenant_id: tenantId, email: dto.email },
     });

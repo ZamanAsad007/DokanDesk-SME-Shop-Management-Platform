@@ -6,6 +6,7 @@ import { LoginThrottlerService } from './services/throttler.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RbacGuard } from './guards/rbac.guard.js';
 import { BranchAccessGuard } from './guards/branch-access.guard.js';
+import { SuperAdminGuard } from './guards/super-admin.guard.js';
 
 @Module({
   controllers: [AuthController],
@@ -16,6 +17,7 @@ import { BranchAccessGuard } from './guards/branch-access.guard.js';
     JwtAuthGuard,
     RbacGuard,
     BranchAccessGuard,
+    SuperAdminGuard,
   ],
   exports: [
     AuthService,
@@ -24,6 +26,7 @@ import { BranchAccessGuard } from './guards/branch-access.guard.js';
     JwtAuthGuard,
     RbacGuard,
     BranchAccessGuard,
+    SuperAdminGuard,
   ],
 })
 export class AuthModule {}

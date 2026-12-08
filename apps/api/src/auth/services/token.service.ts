@@ -10,6 +10,7 @@ export interface AuthTokenPayload {
   email: string;
   name: string;
   branchId?: string;
+  superAdmin?: boolean;
 }
 
 @Injectable()

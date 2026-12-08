@@ -4,8 +4,10 @@ import {
   NotFoundException,
   BadRequestException,
   Inject,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service.js';
+import { PlanLimitsService } from '../common/platform/plan-limits.service.js';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/categories.dto.js';
 import { CreateBrandDto, UpdateBrandDto } from './dto/brands.dto.js';
 import { CreateUnitDto, CreateUnitConversionDto } from './dto/units.dto.js';
@@ -15,7 +17,10 @@ import { ApiErrorCode } from '@dokandesk/shared';
 
 @Injectable()
 export class CatalogService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(PlanLimitsService) private readonly planLimits?: PlanLimitsService,
+  ) {}
 
   // ================= CATEGORIES =================
 
@@ -514,6 +519,8 @@ export class CatalogService {
   }
 
   async createProduct(tenantId: string, userId: string, dto: CreateProductDto) {
+    await this.planLimits?.assertCanCreateProducts(tenantId, 1);
+
     const existingSku = await this.prisma.product.findFirst({
       where: { tenant_id: tenantId, sku: dto.sku },
     });
