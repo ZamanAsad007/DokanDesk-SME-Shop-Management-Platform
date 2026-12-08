@@ -4,15 +4,20 @@ import {
   NotFoundException,
   BadRequestException,
   Inject,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service.js';
+import { PlanLimitsService } from '../common/platform/plan-limits.service.js';
 import { CreateBranchDto } from './dto/create-branch.dto.js';
 import { UpdateBranchDto } from './dto/update-branch.dto.js';
 import { ApiErrorCode } from '@dokandesk/shared';
 
 @Injectable()
 export class BranchesService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(PlanLimitsService) private readonly planLimits?: PlanLimitsService,
+  ) {}
 
   async listBranches(tenantId: string) {
     return this.prisma.branch.findMany({
@@ -37,6 +42,8 @@ export class BranchesService {
   }
 
   async createBranch(tenantId: string, userId: string, dto: CreateBranchDto) {
+    await this.planLimits?.assertCanCreateBranch(tenantId);
+
     const existing = await this.prisma.branch.findFirst({
       where: { tenant_id: tenantId, code: dto.code },
     });

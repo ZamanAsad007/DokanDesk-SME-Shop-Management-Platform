@@ -1,5 +1,6 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { PlanLimitsService } from '../../common/platform/plan-limits.service.js';
 import { z } from 'zod';
 
 export interface CsvImportReport {
@@ -28,7 +29,10 @@ const csvRowSchema = z.object({
 
 @Injectable()
 export class CsvCatalogService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(PlanLimitsService) private readonly planLimits?: PlanLimitsService,
+  ) {}
 
   /**
    * Parses CSV string into rows (supporting basic quoted strings).
@@ -173,6 +177,21 @@ export class CsvCatalogService {
       const sellingPricePaisa = BigInt(Math.round(item.selling_price * 100));
 
       try {
+        if (this.planLimits) {
+          const existingProduct = await this.prisma.product.findUnique({
+            where: {
+              tenant_id_sku: {
+                tenant_id: tenantId,
+                sku: item.sku,
+              },
+            },
+            select: { id: true },
+          });
+          if (!existingProduct) {
+            await this.planLimits.assertCanCreateProducts(tenantId, 1);
+          }
+        }
+
         await this.prisma.$transaction(async (tx) => {
           const product = await tx.product.upsert({
             where: {

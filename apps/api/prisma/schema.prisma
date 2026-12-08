@@ -38,18 +38,41 @@ enum UserRole {
   STOREKEEPER
 }
 
+model Plan {
+  id                  String   @id @default(uuid()) @db.Uuid
+  code                String   @unique @db.VarChar(32)
+  name                String   @db.VarChar(64)
+  description         String?  @db.Text
+  monthly_price_paisa BigInt   @default(0)
+  max_branches        Int      @default(5)
+  max_users           Int      @default(20)
+  max_products        Int      @default(2000)
+  features            Json
+  is_active           Boolean  @default(true)
+  created_at          DateTime @default(now()) @db.Timestamptz
+  updated_at          DateTime @updatedAt @db.Timestamptz
+
+  tenants             Tenant[]
+
+  @@map("plans")
+}
+
 model Tenant {
-  id                   String       @id @default(uuid()) @db.Uuid
-  name                 String       @db.VarChar(128)
-  slug                 String       @unique @db.VarChar(64)
-  status               TenantStatus @default(ACTIVE)
-  currency             String       @default("BDT") @db.VarChar(8)
-  allow_negative_stock        Boolean      @default(false)
-  vat_rate_percent            Decimal      @default(0.00) @db.Decimal(5, 2)
-  require_open_shift          Boolean      @default(false)
-  cashier_max_discount_percent Decimal     @default(10.00) @db.Decimal(5, 2)
-  created_at                  DateTime     @default(now()) @db.Timestamptz
-  updated_at           DateTime     @updatedAt @db.Timestamptz
+  id                           String       @id @default(uuid()) @db.Uuid
+  name                         String       @db.VarChar(128)
+  slug                         String       @unique @db.VarChar(64)
+  status                       TenantStatus @default(ACTIVE)
+  plan_id                      String?      @db.Uuid
+  plan                         Plan?        @relation(fields: [plan_id], references: [id], onDelete: SetNull)
+  suspended_at                 DateTime?    @db.Timestamptz
+  suspension_reason            String?      @db.VarChar(255)
+  currency                     String       @default("BDT") @db.VarChar(8)
+  allow_negative_stock         Boolean      @default(false)
+  vat_rate_percent             Decimal      @default(0.00) @db.Decimal(5, 2)
+  require_open_shift           Boolean      @default(false)
+  cashier_max_discount_percent Decimal      @default(10.00) @db.Decimal(5, 2)
+  created_at                   DateTime     @default(now()) @db.Timestamptz
+  updated_at                   DateTime     @updatedAt @db.Timestamptz
 
   branches              Branch[]
   users                 User[]
@@ -95,7 +118,10 @@ model Tenant {
   expenses              Expense[]
   expense_attachments   ExpenseAttachment[]
   report_exports        ReportExport[]
+  notification_logs     NotificationLog[]
+  reconciliation_runs   ReconciliationRun[]
 
+  @@index([plan_id])
   @@map("tenants")
 }
 
@@ -303,6 +329,7 @@ model User {
   manager_pin_hash     String?              @db.VarChar(255)
   role                 UserRole             @default(CASHIER)
   status               UserStatus           @default(ACTIVE)
+  is_super_admin       Boolean              @default(false)
   created_at           DateTime             @default(now()) @db.Timestamptz
   updated_at           DateTime             @updatedAt @db.Timestamptz
 
@@ -1277,4 +1304,64 @@ model ReportExport {
   @@index([tenant_id, status])
   @@index([tenant_id, requested_by, created_at])
   @@map("report_exports")
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+enum NotificationStatus {
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model NotificationLog {
+  id          String              @id @default(uuid()) @db.Uuid
+  tenant_id   String              @db.Uuid
+  tenant      Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  channel     NotificationChannel
+  type        String              @db.VarChar(64)
+  recipient   String              @db.VarChar(191)
+  subject     String?             @db.VarChar(255)
+  body        String              @db.Text
+  status      NotificationStatus  @default(SENT)
+  provider    String              @db.VarChar(64)
+  provider_id String?             @db.VarChar(128)
+  error       String?             @db.Text
+  metadata    Json?
+  created_at  DateTime            @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, created_at])
+  @@index([tenant_id, type])
+  @@map("notification_logs")
+}
+
+enum ReconciliationStatus {
+  HEALTHY
+  DISCREPANCY_FOUND
+  FAILED
+}
+
+model ReconciliationRun {
+  id                     String               @id @default(uuid()) @db.Uuid
+  tenant_id              String               @db.Uuid
+  tenant                 Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  status                 ReconciliationStatus
+  stock_checked          Int                  @default(0)
+  stock_discrepancies    Int                  @default(0)
+  customers_checked      Int                  @default(0)
+  customer_discrepancies Int                  @default(0)
+  suppliers_checked      Int                  @default(0)
+  supplier_discrepancies Int                  @default(0)
+  accounts_checked       Int                  @default(0)
+  account_discrepancies  Int                  @default(0)
+  details                Json?
+  triggered_by           String               @default("SCHEDULED") @db.VarChar(64)
+  started_at             DateTime             @default(now()) @db.Timestamptz
+  completed_at           DateTime?            @db.Timestamptz
+
+  @@index([tenant_id, started_at])
+  @@map("reconciliation_runs")
 }

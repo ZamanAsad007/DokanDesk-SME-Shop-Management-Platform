@@ -1,14 +1,20 @@
 import { useMemo, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   Building2,
   ChevronDown,
+  Languages,
   LogOut,
   Menu,
+  Moon,
   Store,
+  Sun,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useTheme } from '@/features/theme/ThemeContext';
+import { setAppLanguage } from '@/i18n';
 import { NAV_GROUPS, filterNavGroupsByPermissions } from './nav-config';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -30,6 +36,8 @@ import {
 } from '@/components/ui/select';
 
 export function AppShell() {
+  const { t, i18n } = useTranslation();
+  const { isDark, toggleTheme } = useTheme();
   const {
     user,
     tenant,
@@ -43,9 +51,14 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const visibleGroups = useMemo(
-    () => filterNavGroupsByPermissions(NAV_GROUPS, hasAnyPermission),
-    [hasAnyPermission],
+    () => filterNavGroupsByPermissions(NAV_GROUPS, hasAnyPermission, Boolean(user?.isSuperAdmin)),
+    [hasAnyPermission, user?.isSuperAdmin],
   );
+
+  const currentLang = i18n.language === 'bn' ? 'bn' : 'en';
+  const toggleLanguage = () => {
+    void setAppLanguage(currentLang === 'en' ? 'bn' : 'en');
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -57,7 +70,7 @@ export function AppShell() {
       {visibleGroups.map((group) => (
         <div key={group.title}>
           <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            {group.title}
+            {group.titleKey ? t(group.titleKey, group.title) : group.title}
           </p>
           <div className="space-y-1">
             {group.items.map((item) => {
@@ -78,7 +91,7 @@ export function AppShell() {
                   }
                 >
                   <Icon className="h-4 w-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span>{item.labelKey ? t(item.labelKey, item.label) : item.label}</span>
                 </NavLink>
               );
             })}
@@ -172,30 +185,52 @@ export function AppShell() {
             ) : null}
           </div>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-2">
-                <span className="max-w-[140px] truncate font-medium">{user?.name}</span>
-                <Badge variant="secondary" className="hidden text-[10px] sm:inline-flex">
-                  {user?.role}
-                </Badge>
-                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel>
-                <div className="flex flex-col space-y-0.5">
-                  <span className="text-sm font-medium text-foreground">{user?.name}</span>
-                  <span className="text-xs font-normal text-muted-foreground">{user?.email}</span>
-                </div>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={handleLogout} className="text-destructive">
-                <LogOut className="h-4 w-4" />
-                <span>Sign out</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 px-2.5 text-xs"
+              onClick={toggleLanguage}
+              aria-label="Toggle language"
+            >
+              <Languages className="h-4 w-4" />
+              <span>{currentLang === 'en' ? 'বাংলা' : 'EN'}</span>
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleTheme}
+              aria-label={isDark ? t('common.lightMode', 'Light mode') : t('common.darkMode', 'Dark mode')}
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="gap-2">
+                  <span className="max-w-[140px] truncate font-medium">{user?.name}</span>
+                  <Badge variant="secondary" className="hidden text-[10px] sm:inline-flex">
+                    {user?.role}
+                  </Badge>
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>
+                  <div className="flex flex-col space-y-0.5">
+                    <span className="text-sm font-medium text-foreground">{user?.name}</span>
+                    <span className="text-xs font-normal text-muted-foreground">{user?.email}</span>
+                  </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleLogout} className="text-destructive">
+                  <LogOut className="h-4 w-4" />
+                  <span>{t('common.signOut', 'Sign out')}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8">

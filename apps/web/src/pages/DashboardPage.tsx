@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { Permission } from '@dokandesk/shared';
 import {
   AlertTriangle,
@@ -41,6 +42,7 @@ import {
 } from '@/components/ui/table';
 
 export function DashboardPage() {
+  const { t } = useTranslation();
   const { user, tenant, branches, hasPermission, hasAnyPermission } = useAuth();
   const [trendDays, setTrendDays] = useState<7 | 30>(7);
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
@@ -75,8 +77,14 @@ export function DashboardPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Welcome back, ${user?.name ?? 'User'}`}
-        description={`${tenant?.name ?? 'Your shop'} · Live sales, cash, dues, and stock overview`}
+        title={t('dashboard.welcomeBack', {
+          name: user?.name ?? 'User',
+          defaultValue: `Welcome back, ${user?.name ?? 'User'}`,
+        })}
+        description={t('dashboard.subtitle', {
+          shop: tenant?.name ?? 'Your shop',
+          defaultValue: `${tenant?.name ?? 'Your shop'} · Live sales, cash, dues, and stock overview`,
+        })}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {branches.length > 1 ? (

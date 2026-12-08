@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { Permission } from '@dokandesk/shared';
 import {
   AlertTriangle,
@@ -10,7 +11,9 @@ import {
   Clock,
   CreditCard,
   Keyboard,
+  Languages,
   Minus,
+  Moon,
   Package,
   PauseCircle,
   Percent,
@@ -18,12 +21,15 @@ import {
   Plus,
   Search,
   ShoppingCart,
+  Sun,
   Trash2,
   User,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useTheme } from '@/features/theme/ThemeContext';
+import { setAppLanguage } from '@/i18n';
 import { catalogApi, inventoryApi, salesApi, tenantsApi } from '@/lib/endpoints';
 import { formatApiError } from '@/lib/api-client';
 import type { Customer, ProductListItem, SaleDetail } from '@/lib/types';
@@ -58,8 +64,11 @@ import { PaymentModal } from '@/components/pos/PaymentModal';
 import { ReceiptModal } from '@/components/pos/ReceiptModal';
 
 export function PosPage() {
+  const { i18n } = useTranslation();
+  const { isDark, toggleTheme } = useTheme();
   const { user, tenant, branches, activeBranchId, setActiveBranchId, hasPermission } = useAuth();
   const queryClient = useQueryClient();
+  const currentLang = i18n.language === 'bn' ? 'bn' : 'en';
 
   const canViewInventory = hasPermission(Permission.INVENTORY_VIEW);
   const canViewSettings = hasPermission(Permission.SETTINGS_VIEW);
@@ -508,6 +517,27 @@ export function PosPage() {
             <Keyboard className="h-4 w-4" />
             <span className="hidden sm:inline">Shortcuts</span>
             <span className="hidden text-[10px] text-muted-foreground lg:inline">(F1)</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void setAppLanguage(currentLang === 'en' ? 'bn' : 'en')}
+            aria-label="Toggle language"
+          >
+            <Languages className="h-4 w-4" />
+            <span className="hidden sm:inline">{currentLang === 'en' ? 'বাংলা' : 'EN'}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Light mode' : 'Dark mode'}
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
 
           <Badge variant="secondary" className="hidden text-xs md:inline-flex">

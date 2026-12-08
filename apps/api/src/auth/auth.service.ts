@@ -16,6 +16,7 @@ import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto.js';
 import { ApiErrorCode, getRolePermissions, Role } from '@dokandesk/shared';
 import { AppLoggerService } from '../common/logger/logger.service.js';
+import { getSuperAdminEmails } from './guards/super-admin.guard.js';
 
 @Injectable()
 export class AuthService {
@@ -25,6 +26,10 @@ export class AuthService {
     @Inject(LoginThrottlerService) private readonly throttler: LoginThrottlerService,
     @Inject(AppLoggerService) private readonly logger: AppLoggerService,
   ) {}
+
+  private isSuperAdmin(email: string, flag?: boolean): boolean {
+    return Boolean(flag) || getSuperAdminEmails().includes(email.toLowerCase());
+  }
 
   /**
    * Registers a new tenant shop, its main branch, and owner user in a single atomic transaction.
@@ -42,6 +47,9 @@ export class AuthService {
     }
 
     const passwordHash = await argon2.hash(dto.ownerPassword);
+    const defaultPlan = this.prisma.plan?.findUnique
+      ? await this.prisma.plan.findUnique({ where: { code: 'STARTER' } })
+      : null;
 
     // Atomic transaction for tenant + main branch + owner user + branch link
     const result = await this.prisma.$transaction(async (tx) => {
@@ -52,6 +60,7 @@ export class AuthService {
           currency: dto.currency,
           vat_rate_percent: dto.vatRatePercent,
           allow_negative_stock: dto.allowNegativeStock,
+          ...(defaultPlan ? { plan_id: defaultPlan.id } : {}),
         },
       });
 
@@ -103,6 +112,8 @@ export class AuthService {
       return { tenant, branch, user };
     });
 
+    const isSuperAdmin = this.isSuperAdmin(result.user.email, result.user.is_super_admin);
+
     const accessToken = this.tokenService.signAccessToken({
       sub: result.user.id,
       tenantId: result.tenant.id,
@@ -110,6 +121,7 @@ export class AuthService {
       email: result.user.email,
       name: result.user.name,
       branchId: result.branch.id,
+      superAdmin: isSuperAdmin,
     });
 
     const { rawToken, tokenHash, expiresAt } = this.tokenService.generateRefreshToken();
@@ -144,6 +156,7 @@ export class AuthService {
         email: result.user.email,
         name: result.user.name,
         role: result.user.role,
+        isSuperAdmin,
         permissions: getRolePermissions(result.user.role as Role),
       },
       tokens: {
@@ -219,6 +232,7 @@ export class AuthService {
     this.throttler.reset(throttleKey);
 
     const defaultBranchId = user.user_branches[0]?.branch_id;
+    const isSuperAdmin = this.isSuperAdmin(user.email, user.is_super_admin);
 
     const accessToken = this.tokenService.signAccessToken({
       sub: user.id,
@@ -227,6 +241,7 @@ export class AuthService {
       email: user.email,
       name: user.name,
       branchId: defaultBranchId,
+      superAdmin: isSuperAdmin,
     });
 
     const { rawToken, tokenHash, expiresAt } = this.tokenService.generateRefreshToken();
@@ -253,6 +268,7 @@ export class AuthService {
         email: user.email,
         name: user.name,
         role: user.role,
+        isSuperAdmin,
         permissions: getRolePermissions(user.role as Role),
         branches: user.user_branches.map((ub) => ({
           id: ub.branch.id,
@@ -317,6 +333,7 @@ export class AuthService {
       email: storedToken.user.email,
       name: storedToken.user.name,
       branchId: storedToken.user.user_branches[0]?.branch_id,
+      superAdmin: this.isSuperAdmin(storedToken.user.email, storedToken.user.is_super_admin),
     });
 
     const { rawToken, tokenHash: newHash, expiresAt } = this.tokenService.generateRefreshToken();
@@ -441,7 +458,11 @@ export class AuthService {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, tenant_id: tenantId },
       include: {
-        tenant: true,
+        tenant: {
+          include: {
+            plan: true,
+          },
+        },
         user_branches: {
           include: { branch: true },
         },
@@ -462,14 +483,27 @@ export class AuthService {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      isSuperAdmin: this.isSuperAdmin(user.email, user.is_super_admin),
       permissions: getRolePermissions(user.role as Role),
       tenant: {
         id: user.tenant.id,
         name: user.tenant.name,
         slug: user.tenant.slug,
+        status: user.tenant.status,
         currency: user.tenant.currency,
         vatRatePercent: Number(user.tenant.vat_rate_percent),
         allowNegativeStock: user.tenant.allow_negative_stock,
+        plan: user.tenant.plan
+          ? {
+              id: user.tenant.plan.id,
+              code: user.tenant.plan.code,
+              name: user.tenant.plan.name,
+              maxBranches: user.tenant.plan.max_branches,
+              maxUsers: user.tenant.plan.max_users,
+              maxProducts: user.tenant.plan.max_products,
+              features: user.tenant.plan.features,
+            }
+          : null,
       },
       branches: user.user_branches.map((ub) => ({
         id: ub.branch.id,

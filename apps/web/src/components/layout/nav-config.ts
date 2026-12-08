@@ -1,5 +1,6 @@
 import { Permission } from '@dokandesk/shared';
 import {
+  Activity,
   ArrowLeftRight,
   BarChart3,
   BookOpen,
@@ -15,6 +16,7 @@ import {
   Package,
   Receipt,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
   Tags,
@@ -26,33 +28,40 @@ import {
 
 export interface NavItem {
   label: string;
+  labelKey?: string;
   to: string;
   icon: LucideIcon;
   anyPermission?: readonly Permission[];
+  requireSuperAdmin?: boolean;
 }
 
 export interface NavGroup {
   title: string;
+  titleKey?: string;
   items: NavItem[];
 }
 
 export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Overview',
+    titleKey: 'nav.groups.overview',
     items: [
       {
         label: 'Dashboard',
+        labelKey: 'nav.items.dashboard',
         to: '/',
         icon: LayoutDashboard,
       },
       {
         label: 'POS Terminal',
+        labelKey: 'nav.items.posTerminal',
         to: '/pos',
         icon: ShoppingCart,
         anyPermission: [Permission.SALES_CREATE],
       },
       {
         label: 'Reports Hub',
+        labelKey: 'nav.items.reportsHub',
         to: '/reports',
         icon: BarChart3,
         anyPermission: [
@@ -66,21 +75,25 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Finance & Accounts',
+    titleKey: 'nav.groups.finance',
     items: [
       {
         label: 'Expenses',
+        labelKey: 'nav.items.expenses',
         to: '/accounts/expenses',
         icon: Wallet,
         anyPermission: [Permission.EXPENSES_VIEW, Permission.EXPENSES_MANAGE],
       },
       {
         label: 'Money Accounts',
+        labelKey: 'nav.items.moneyAccounts',
         to: '/accounts',
         icon: Landmark,
         anyPermission: [Permission.ACCOUNTS_VIEW, Permission.ACCOUNTS_MANAGE],
       },
       {
         label: 'Cash Book & P&L',
+        labelKey: 'nav.items.cashBook',
         to: '/accounts/cash-book',
         icon: BookOpen,
         anyPermission: [Permission.ACCOUNTS_VIEW],
@@ -89,15 +102,18 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Sales & Shifts',
+    titleKey: 'nav.groups.sales',
     items: [
       {
         label: 'Sales History',
+        labelKey: 'nav.items.salesHistory',
         to: '/sales',
         icon: Receipt,
         anyPermission: [Permission.SALES_VIEW],
       },
       {
         label: 'Shifts & Register',
+        labelKey: 'nav.items.shifts',
         to: '/shifts',
         icon: Clock,
         anyPermission: [Permission.SALES_SHIFT_MANAGE],
@@ -106,15 +122,18 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Customers & Dues',
+    titleKey: 'nav.groups.customers',
     items: [
       {
         label: 'Customers',
+        labelKey: 'nav.items.customers',
         to: '/customers',
         icon: Users,
         anyPermission: [Permission.CUSTOMERS_VIEW],
       },
       {
         label: 'Due Aging',
+        labelKey: 'nav.items.dueAging',
         to: '/customers/aging',
         icon: HandCoins,
         anyPermission: [Permission.CUSTOMERS_VIEW],
@@ -123,15 +142,18 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Purchasing',
+    titleKey: 'nav.groups.purchasing',
     items: [
       {
         label: 'Suppliers & Payables',
+        labelKey: 'nav.items.suppliers',
         to: '/purchasing/suppliers',
         icon: Truck,
         anyPermission: [Permission.PURCHASING_VIEW],
       },
       {
         label: 'Purchase Invoices',
+        labelKey: 'nav.items.purchaseInvoices',
         to: '/purchasing/invoices',
         icon: FileText,
         anyPermission: [Permission.PURCHASING_VIEW],
@@ -140,21 +162,25 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Catalog',
+    titleKey: 'nav.groups.catalog',
     items: [
       {
         label: 'Products',
+        labelKey: 'nav.items.products',
         to: '/catalog/products',
         icon: Package,
         anyPermission: [Permission.CATALOG_VIEW, Permission.CATALOG_MANAGE],
       },
       {
         label: 'Categories & Units',
+        labelKey: 'nav.items.categoriesUnits',
         to: '/catalog/metadata',
         icon: Tags,
         anyPermission: [Permission.CATALOG_VIEW, Permission.CATALOG_MANAGE],
       },
       {
         label: 'CSV Import / Export',
+        labelKey: 'nav.items.csvImportExport',
         to: '/catalog/import',
         icon: FileSpreadsheet,
         anyPermission: [Permission.CATALOG_MANAGE],
@@ -163,21 +189,25 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Inventory',
+    titleKey: 'nav.groups.inventory',
     items: [
       {
         label: 'Stock Levels',
+        labelKey: 'nav.items.stockLevels',
         to: '/inventory/levels',
         icon: Boxes,
         anyPermission: [Permission.INVENTORY_VIEW],
       },
       {
         label: 'Stock Movements',
+        labelKey: 'nav.items.stockMovements',
         to: '/inventory/movements',
         icon: ClipboardList,
         anyPermission: [Permission.INVENTORY_VIEW],
       },
       {
         label: 'Adjustments & Transfers',
+        labelKey: 'nav.items.adjustmentsTransfers',
         to: '/inventory/operations',
         icon: ArrowLeftRight,
         anyPermission: [
@@ -190,24 +220,55 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Settings',
+    titleKey: 'nav.groups.settings',
     items: [
       {
         label: 'Shop Profile',
+        labelKey: 'nav.items.shopProfile',
         to: '/settings/shop',
         icon: Settings,
         anyPermission: [Permission.SETTINGS_VIEW, Permission.SETTINGS_MANAGE],
       },
       {
         label: 'Staff & Roles',
+        labelKey: 'nav.items.staffRoles',
         to: '/settings/users',
         icon: Users,
         anyPermission: [Permission.USERS_VIEW, Permission.USERS_MANAGE],
       },
       {
         label: 'Branches',
+        labelKey: 'nav.items.branches',
         to: '/settings/branches',
         icon: Building2,
         anyPermission: [Permission.BRANCHES_VIEW, Permission.BRANCHES_MANAGE],
+      },
+      {
+        label: 'Audit Logs',
+        labelKey: 'nav.items.auditLogs',
+        to: '/settings/audit-logs',
+        icon: ShieldCheck,
+        anyPermission: [Permission.AUDIT_VIEW],
+      },
+      {
+        label: 'Jobs & Reconciliation',
+        labelKey: 'nav.items.jobsReconciliation',
+        to: '/settings/jobs',
+        icon: Activity,
+        anyPermission: [Permission.SETTINGS_VIEW, Permission.REPORTS_ALL],
+      },
+    ],
+  },
+  {
+    title: 'Platform Admin',
+    titleKey: 'nav.groups.platformAdmin',
+    items: [
+      {
+        label: 'Super-Admin Console',
+        labelKey: 'nav.items.superAdmin',
+        to: '/super-admin',
+        icon: ShieldCheck,
+        requireSuperAdmin: true,
       },
     ],
   },
@@ -216,12 +277,15 @@ export const NAV_GROUPS: NavGroup[] = [
 export function filterNavGroupsByPermissions(
   groups: NavGroup[],
   hasAnyPermission: (perms: readonly Permission[]) => boolean,
+  isSuperAdmin = false,
 ): NavGroup[] {
   return groups
     .map((group) => ({
       ...group,
       items: group.items.filter(
-        (item) => !item.anyPermission || hasAnyPermission(item.anyPermission),
+        (item) =>
+          (!item.requireSuperAdmin || isSuperAdmin) &&
+          (!item.anyPermission || hasAnyPermission(item.anyPermission)),
       ),
     }))
     .filter((group) => group.items.length > 0);

@@ -4,10 +4,14 @@ import type {
   ExpenseStatus,
   MoneyAccountType,
   Permission,
+  PlanFeatures,
+  ReconciliationStatus,
   ReportExportFormat,
   ReportExportStatus,
   ReportType,
   Role,
+  NotificationChannel,
+  NotificationStatus,
 } from '@dokandesk/shared';
 
 export interface AuthTokens {
@@ -17,13 +21,25 @@ export interface AuthTokens {
   expiresIn: number;
 }
 
+export interface TenantPlanSummary {
+  id: string;
+  code: string;
+  name: string;
+  maxBranches: number;
+  maxUsers: number;
+  maxProducts: number;
+  features: PlanFeatures;
+}
+
 export interface TenantSummary {
   id: string;
   name: string;
   slug: string;
+  status?: string;
   currency: string;
   vatRatePercent: number;
   allowNegativeStock: boolean;
+  plan?: TenantPlanSummary | null;
 }
 
 export interface TenantSettings extends TenantSummary {
@@ -60,6 +76,7 @@ export interface AuthUser {
   phone?: string | null;
   role: Role;
   status?: string;
+  isSuperAdmin?: boolean;
   permissions: readonly Permission[];
   branches?: BranchSummary[];
 }
@@ -1153,4 +1170,128 @@ export interface ReportExportRecord {
   completed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  tenantId: string;
+  userId: string | null;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: Role;
+  } | null;
+  action: string;
+  entityType: string;
+  entityId: string;
+  oldValues: Record<string, unknown> | null;
+  newValues: Record<string, unknown> | null;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export interface NotificationLogItem {
+  id: string;
+  channel: NotificationChannel;
+  type: string;
+  recipient: string;
+  subject: string | null;
+  body: string;
+  status: NotificationStatus;
+  provider: string;
+  providerId: string | null;
+  error: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ReconciliationRunItem {
+  id: string;
+  tenantId: string;
+  status: ReconciliationStatus;
+  stockChecked: number;
+  stockDiscrepancies: number;
+  customersChecked: number;
+  customerDiscrepancies: number;
+  suppliersChecked: number;
+  supplierDiscrepancies: number;
+  accountsChecked: number;
+  accountDiscrepancies: number;
+  details: {
+    stockDiscrepancies?: Array<Record<string, unknown>>;
+    customerDiscrepancies?: Array<Record<string, unknown>>;
+    supplierDiscrepancies?: Array<Record<string, unknown>>;
+    accountDiscrepancies?: Array<Record<string, unknown>>;
+  } | null;
+  triggeredBy: string;
+  startedAt: string;
+  completedAt: string | null;
+}
+
+export interface PlanItem {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  monthlyPricePaisa: number;
+  maxBranches: number;
+  maxUsers: number;
+  maxProducts: number;
+  features: PlanFeatures;
+  isActive: boolean;
+  tenantCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscriptionSummary {
+  plan: (TenantPlanSummary & { monthlyPricePaisa: number }) | null;
+  features: PlanFeatures;
+  usage: {
+    branches: number;
+    users: number;
+    products: number;
+    sales: number;
+  };
+}
+
+export interface SuperAdminOverview {
+  totalTenants: number;
+  activeTenants: number;
+  suspendedTenants: number;
+  totalUsers: number;
+  totalProducts: number;
+  totalSalesCount: number;
+  totalSalesVolumePaisa: number;
+  plans: PlanItem[];
+}
+
+export interface SuperAdminTenantItem {
+  id: string;
+  name: string;
+  slug: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+  currency: string;
+  suspendedAt: string | null;
+  suspensionReason: string | null;
+  plan: PlanItem | null;
+  usage: {
+    branches: number;
+    users: number;
+    products: number;
+    sales: number;
+    customers: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SuperAdminTenantDetail extends SuperAdminTenantItem {
+  usage: SuperAdminTenantItem['usage'] & {
+    suppliers: number;
+    grossSalesPaisa: number;
+  };
+  recentReconciliations: Array<Record<string, unknown>>;
+  recentAuditLogs: Array<Record<string, unknown>>;
 }
