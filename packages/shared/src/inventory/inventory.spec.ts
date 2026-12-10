@@ -55,6 +55,27 @@ describe('calculateWeightedAverageCost', () => {
     expect(cost).toBe(1001);
   });
 
+  it('handles decimal quantities and multi-receipt sequential WAC updates', () => {
+    // Receipt 1: 2.5 kg @ 12000 paisa/kg + Receipt 2: 1.5 kg @ 16000 paisa/kg
+    // (2.5*12000 + 1.5*16000) / 4.0 = (30000 + 24000) / 4 = 13500 paisa/kg
+    const afterReceipt2 = calculateWeightedAverageCost({
+      currentQty: 2.5,
+      currentCostPaisa: 12000,
+      incomingQty: 1.5,
+      incomingCostPaisa: 16000,
+    });
+    expect(afterReceipt2).toBe(13500);
+
+    // Receipt 3: 4.0 kg @ 11500 paisa/kg -> (4*13500 + 4*11500)/8 = 12500
+    const afterReceipt3 = calculateWeightedAverageCost({
+      currentQty: 4,
+      currentCostPaisa: afterReceipt2,
+      incomingQty: 4,
+      incomingCostPaisa: 11500,
+    });
+    expect(afterReceipt3).toBe(12500);
+  });
+
   it('property check: weighted cost is always bounded between current and incoming costs', () => {
     for (let c1 = 100; c1 <= 500; c1 += 100) {
       for (let c2 = 100; c2 <= 500; c2 += 100) {
