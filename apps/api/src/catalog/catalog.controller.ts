@@ -26,8 +26,16 @@ import {
   createProductSchema,
   updateProductSchema,
   productQuerySchema,
+  uploadProductImageSchema,
+  importProductsCsvSchema,
 } from './dto/products.dto.js';
-import type { CreateProductDto, UpdateProductDto, ProductQueryInput } from './dto/products.dto.js';
+import type {
+  CreateProductDto,
+  UpdateProductDto,
+  ProductQueryInput,
+  UploadProductImageDto,
+  ImportProductsCsvDto,
+} from './dto/products.dto.js';
 import { createVariantSchema } from './dto/variants.dto.js';
 import type { CreateVariantDto } from './dto/variants.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -251,9 +259,12 @@ export class CatalogController {
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: AuthTokenPayload,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { filename: string; mimetype: string; base64Data: string },
+    @Body(new ZodValidationPipe(uploadProductImageSchema)) body: UploadProductImageDto,
   ) {
-    const buffer = Buffer.from(body.base64Data, 'base64');
+    const base64Clean = body.base64Data.includes(',')
+      ? body.base64Data.split(',')[1] ?? ''
+      : body.base64Data;
+    const buffer = Buffer.from(base64Clean, 'base64');
     const uploadResult = await this.imageUploadService.saveProductImage(tenantId, {
       filename: body.filename,
       mimetype: body.mimetype,
@@ -272,9 +283,9 @@ export class CatalogController {
   async importCsv(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: AuthTokenPayload,
-    @Body() body: { csvContent: string },
+    @Body(new ZodValidationPipe(importProductsCsvSchema)) body: ImportProductsCsvDto,
   ) {
-    return this.csvService.importProductsCsv(tenantId, user.sub, body.csvContent || '');
+    return this.csvService.importProductsCsv(tenantId, user.sub, body.csvContent);
   }
 
   @Get('products/export/csv')

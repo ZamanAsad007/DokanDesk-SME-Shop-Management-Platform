@@ -1,28 +1,37 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { AppLoggerService } from './common/logger/logger.service.js';
+import {
+  buildCorsOptions,
+  buildHelmetOptions,
+  MAX_JSON_BODY_SIZE,
+} from './common/security/security.config.js';
 import { env } from './config/env.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
   });
 
   const logger = app.get(AppLoggerService);
   app.useLogger(logger);
 
+  // Security headers and bounded body parsers
+  app.use(helmet(buildHelmetOptions()));
+  app.useBodyParser('json', { limit: MAX_JSON_BODY_SIZE });
+  app.useBodyParser('urlencoded', { extended: true, limit: MAX_JSON_BODY_SIZE });
+
   // Global filters and interceptors
   app.useGlobalFilters(new HttpExceptionFilter(logger));
   app.useGlobalInterceptors(new TransformInterceptor());
 
   // CORS configuration
-  app.enableCors({
-    origin: env.WEB_ORIGIN || 'http://localhost:5173',
-    credentials: true,
-  });
+  app.enableCors(buildCorsOptions(env.WEB_ORIGIN || 'http://localhost:5173'));
 
   // Global routing prefix (excluding root and docs)
   app.setGlobalPrefix('api/v1', {

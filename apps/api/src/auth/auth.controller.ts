@@ -10,7 +10,12 @@ import {
   Inject,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
+import {
+  AUTH_THROTTLE_LIMIT,
+  AUTH_THROTTLE_TTL_MS,
+} from '../common/security/security.config.js';
 import { AuthService } from './auth.service.js';
 import { registerShopSchema } from './dto/register-shop.dto.js';
 import type { RegisterShopDto } from './dto/register-shop.dto.js';
@@ -31,6 +36,7 @@ export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}
 
   @Post('register')
+  @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @ApiOperation({ summary: 'Register a new shop, default branch, and owner user' })
   @ApiResponse({ status: 201, description: 'Shop and owner registered successfully' })
   @ApiResponse({ status: 409, description: 'Shop slug or email already in use' })
@@ -39,6 +45,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Authenticate user with credentials and optional tenant slug' })
   @ApiResponse({ status: 200, description: 'Authentication successful' })
@@ -50,6 +57,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Rotate and exchange a refresh token for new access and refresh tokens',
@@ -81,6 +89,7 @@ export class AuthController {
   }
 
   @Post('forgot-password')
+  @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request password reset token (mock email dispatch)' })
   @ApiResponse({ status: 200, description: 'Password reset request accepted' })
@@ -89,6 +98,7 @@ export class AuthController {
   }
 
   @Post('reset-password')
+  @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset password using token' })
   @ApiResponse({ status: 200, description: 'Password reset successfully' })

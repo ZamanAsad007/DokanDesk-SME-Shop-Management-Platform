@@ -10,6 +10,39 @@ jobs:
   validate:
     name: Lint, Typecheck & Test
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dokandesk_ci
+          POSTGRES_PASSWORD: test-secret-not-real-db-pass
+          POSTGRES_DB: dokandesk_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U dokandesk_ci -d dokandesk_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=5
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://dokandesk_ci:test-secret-not-real-db-pass@localhost:5432/dokandesk_ci?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: test-secret-not-real-access-jwt-key-32-chars
+      JWT_REFRESH_SECRET: test-secret-not-real-refresh-jwt-key-32-chars
+      WEB_ORIGIN: http://localhost:5173
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -22,7 +55,6 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: latest
           run_install: false
 
       - name: Get pnpm store directory
@@ -40,6 +72,12 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build shared package & prepare Prisma schema
+        run: |
+          pnpm --filter @dokandesk/shared build
+          pnpm --filter @dokandesk/api exec prisma generate
+          pnpm --filter @dokandesk/api exec prisma db push
 
       - name: Run linter
         run: pnpm lint

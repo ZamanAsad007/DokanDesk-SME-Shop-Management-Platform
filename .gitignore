@@ -33,6 +33,9 @@ build/
 *.tsbuildinfo
 coverage/
 uploads/
+test-results/
+playwright-report/
+blob-report/
 
 # IDE and OS files
 .DS_Store

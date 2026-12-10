@@ -22,6 +22,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
       if (typeof res === 'string') {
         message = res;
+        code = this.mapStatusToErrorCode(status);
       } else if (typeof res === 'object' && res !== null) {
         const errorObj = res as Record<string, unknown>;
         message = (errorObj.message as string) || exception.message;
