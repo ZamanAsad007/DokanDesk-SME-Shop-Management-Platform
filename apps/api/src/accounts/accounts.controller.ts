@@ -62,6 +62,7 @@ import { CurrentTenant } from '../auth/decorators/current-tenant.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { sanitizeDownloadFilename } from '../common/security/security.config.js';
 import { Permission } from '@dokandesk/shared';
 
 @ApiTags('Accounts & Expenses')
@@ -264,8 +265,10 @@ export class AccountsController {
       id,
       attachmentId,
     );
+    const safeName = sanitizeDownloadFilename(attachment.original_name, attachment.filename);
     res.setHeader('Content-Type', attachment.mime_type);
-    res.setHeader('Content-Disposition', `attachment; filename="${attachment.original_name}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Length', buffer.length.toString());
     res.send(buffer);
   }

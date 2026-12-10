@@ -395,10 +395,7 @@ export class AuthService {
       },
     });
 
-    this.logger.log(
-      `[MOCK_EMAIL] Password reset token for ${user.email}: ${rawToken}`,
-      'AuthService',
-    );
+    this.logger.log(`Password reset requested for ${user.email}`, 'AuthService');
 
     return {
       success: true,

@@ -3,6 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ApiErrorCode } from '@dokandesk/shared';
+import { MAX_UPLOAD_BYTES } from '../../common/security/security.config.js';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -13,7 +16,7 @@ const MIME_TO_EXT: Record<string, string> = {
 
 @Injectable()
 export class ExpenseAttachmentService {
-  private readonly maxSizeBytes = 5 * 1024 * 1024; // 5 MB
+  private readonly maxSizeBytes = MAX_UPLOAD_BYTES; // 5 MB
 
   async saveAttachment(
     tenantId: string,
@@ -54,11 +57,25 @@ export class ExpenseAttachmentService {
       });
     }
 
+    if (!UUID_REGEX.test(tenantId)) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Invalid tenant identifier for attachment upload',
+      });
+    }
+
     const safeFilename = `${crypto.randomUUID()}.${ext}`;
-    const tenantDir = path.resolve(process.cwd(), 'uploads', 'expenses', tenantId);
+    const baseDir = path.resolve(process.cwd(), 'uploads', 'expenses');
+    const tenantDir = path.resolve(baseDir, tenantId);
+    if (!tenantDir.startsWith(`${baseDir}${path.sep}`)) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Invalid upload destination path',
+      });
+    }
     await fs.mkdir(tenantDir, { recursive: true });
 
-    const storagePath = path.join(tenantDir, safeFilename);
+    const storagePath = path.resolve(tenantDir, safeFilename);
     await fs.writeFile(storagePath, buffer);
 
     const originalName = path.basename(input.filename).slice(0, 255) || safeFilename;

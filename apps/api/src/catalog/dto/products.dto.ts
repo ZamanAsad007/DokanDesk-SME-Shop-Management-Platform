@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  MAX_BASE64_UPLOAD_LENGTH,
+  MAX_CSV_IMPORT_BYTES,
+} from '../../common/security/security.config.js';
 
 export const createProductSchema = z.object({
   name: z.string().trim().min(2, 'Product name must be at least 2 characters').max(191),
@@ -71,3 +75,25 @@ export const productQuerySchema = z.object({
 });
 
 export type ProductQueryInput = z.infer<typeof productQuerySchema>;
+
+export const uploadProductImageSchema = z.object({
+  filename: z.string().trim().min(1, 'Filename is required').max(255),
+  mimetype: z.enum(['image/jpeg', 'image/png', 'image/webp'], {
+    errorMap: () => ({ message: 'Invalid file format. Allowed formats: JPEG, PNG, WebP' }),
+  }),
+  base64Data: z
+    .string()
+    .min(1, 'Image data is required')
+    .max(MAX_BASE64_UPLOAD_LENGTH, 'Encoded image exceeds maximum upload limit'),
+});
+
+export type UploadProductImageDto = z.infer<typeof uploadProductImageSchema>;
+
+export const importProductsCsvSchema = z.object({
+  csvContent: z
+    .string()
+    .min(1, 'CSV content is required')
+    .max(MAX_CSV_IMPORT_BYTES, 'CSV payload exceeds maximum allowed size of 2 MB'),
+});
+
+export type ImportProductsCsvDto = z.infer<typeof importProductsCsvSchema>;

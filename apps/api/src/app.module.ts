@@ -1,4 +1,6 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ConfigModule } from './config/config.module.js';
 import { LoggerModule } from './common/logger/logger.module.js';
 import { PrismaModule } from './common/prisma/prisma.module.js';
@@ -18,9 +20,20 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
+import {
+  GLOBAL_THROTTLE_LIMIT,
+  GLOBAL_THROTTLE_TTL_MS,
+} from './common/security/security.config.js';
 
 @Module({
   imports: [
+    ThrottlerModule.forRoot([
+      {
+        name: 'default',
+        ttl: GLOBAL_THROTTLE_TTL_MS,
+        limit: GLOBAL_THROTTLE_LIMIT,
+      },
+    ]),
     ConfigModule,
     LoggerModule,
     PrismaModule,
@@ -41,7 +54,12 @@ import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
     PlatformModule,
   ],
   controllers: [],
-  providers: [],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
