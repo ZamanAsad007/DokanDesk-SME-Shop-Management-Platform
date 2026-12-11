@@ -1,0 +1,57 @@
+services:
+  - type: web
+    name: dokandesk-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '3000'
+      - key: RUN_DB_PUSH
+        value: 'true'
+      - key: SEED_DEMO_ON_BOOT
+        value: 'true'
+      - key: ENABLE_DEMO_LOGIN
+        value: 'true'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dokandesk-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: dokandesk-redis
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        sync: false
+      - key: SUPER_ADMIN_EMAILS
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        value: noreply@dokandesk.local
+
+  - type: keyvalue
+    name: dokandesk-redis
+    plan: free
+    ipAllowList: []
+
+databases:
+  - name: dokandesk-postgres
+    plan: free
+    databaseName: dokandesk
+    user: dokandesk

@@ -1,7 +1,10 @@
 # Environment files and secrets
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 
 # Git metadata
 .git
@@ -10,10 +13,20 @@
 
 # Dependencies and build outputs
 node_modules
+**/node_modules
 dist
+**/dist
 build
+**/build
 coverage
+**/coverage
 uploads
+**/uploads
+test-results
+**/test-results
+playwright-report
+**/playwright-report
+**/*.tsbuildinfo
 
 # Private keys and certificates
 *.pem
@@ -29,3 +42,4 @@ secrets
 # Design documents
 SME_POS_DESIGN.md
 *DESIGN*.md
+docs
