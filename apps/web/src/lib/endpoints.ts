@@ -116,6 +116,13 @@ export const authApi = {
   login: (data: { email: string; password: string; tenantSlug?: string }) =>
     apiRequest<AuthResponse>('/auth/login', { method: 'POST', body: data, skipAuth: true }),
 
+  demoLogin: (role: 'OWNER' | 'MANAGER' | 'CASHIER') =>
+    apiRequest<AuthResponse>('/auth/demo-login', {
+      method: 'POST',
+      body: { role },
+      skipAuth: true,
+    }),
+
   registerShop: (data: {
     shopName: string;
     shopSlug: string;
@@ -849,7 +856,8 @@ export const platformApi = {
       page?: number;
       limit?: number;
     } = {},
-  ) => apiRequest<{ items: AuditLogItem[]; meta: PaginationMeta }>('/platform/audit-logs', { query }),
+  ) =>
+    apiRequest<{ items: AuditLogItem[]; meta: PaginationMeta }>('/platform/audit-logs', { query }),
 
   getSubscription: () => apiRequest<SubscriptionSummary>('/platform/subscription'),
 

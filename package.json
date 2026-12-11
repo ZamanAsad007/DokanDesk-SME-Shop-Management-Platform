@@ -13,6 +13,10 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md,yml,yaml}\"",
     "generate:secrets": "bash scripts/generate-secrets.sh",
     "seed:demo": "pnpm --filter @dokandesk/api seed:demo",
+    "demo:up": "bash scripts/demo-up.sh",
+    "demo:down": "docker compose -f docker-compose.prod.yml down",
+    "prod:up": "docker compose -f docker-compose.prod.yml up -d --build",
+    "prod:down": "docker compose -f docker-compose.prod.yml down",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
     "infra:logs": "docker compose logs -f"

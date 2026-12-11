@@ -3,6 +3,7 @@ import {
   ConflictException,
   UnauthorizedException,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
   Inject,
 } from '@nestjs/common';
@@ -12,6 +13,8 @@ import { TokenService } from './services/token.service.js';
 import { LoginThrottlerService } from './services/throttler.service.js';
 import { RegisterShopDto } from './dto/register-shop.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { DemoLoginDto } from './dto/demo-login.dto.js';
+import { env } from '../config/env.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto.js';
 import { ApiErrorCode, getRolePermissions, Role } from '@dokandesk/shared';
@@ -231,6 +234,76 @@ export class AuthService {
     // Reset failed login attempts on successful authentication
     this.throttler.reset(throttleKey);
 
+    return this.issueSessionForUser(user);
+  }
+
+  /**
+   * Authenticates into the seeded demo shop without exposing credentials in client code.
+   * Only active when ENABLE_DEMO_LOGIN=true.
+   */
+  async demoLogin(dto: DemoLoginDto) {
+    const enabled = (process.env.ENABLE_DEMO_LOGIN ?? env.ENABLE_DEMO_LOGIN) === 'true';
+    if (!enabled) {
+      throw new ForbiddenException({
+        code: ApiErrorCode.FORBIDDEN,
+        message: 'Demo login is disabled in this environment',
+      });
+    }
+
+    const roleEmailMap: Record<DemoLoginDto['role'], string> = {
+      OWNER: 'demo-owner@dokandesk.test',
+      MANAGER: 'demo-manager@dokandesk.test',
+      CASHIER: 'cashier@demo-shop.test',
+    };
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        email: roleEmailMap[dto.role],
+        tenant: { slug: 'demo-shop' },
+      },
+      include: {
+        tenant: true,
+        user_branches: {
+          include: { branch: true },
+        },
+      },
+    });
+
+    if (!user || user.status !== 'ACTIVE' || user.tenant.status !== 'ACTIVE') {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Demo shop account not found. Run the demo seed script first.',
+      });
+    }
+
+    return this.issueSessionForUser(user);
+  }
+
+  private async issueSessionForUser(user: {
+    id: string;
+    tenant_id: string;
+    email: string;
+    name: string;
+    role: string;
+    is_super_admin: boolean;
+    tenant: {
+      id: string;
+      name: string;
+      slug: string;
+      currency: string;
+      vat_rate_percent: unknown;
+      allow_negative_stock: boolean;
+    };
+    user_branches: Array<{
+      branch_id: string;
+      branch: {
+        id: string;
+        name: string;
+        code: string;
+        is_main: boolean;
+      };
+    }>;
+  }) {
     const defaultBranchId = user.user_branches[0]?.branch_id;
     const isSuperAdmin = this.isSuperAdmin(user.email, user.is_super_admin);
 
