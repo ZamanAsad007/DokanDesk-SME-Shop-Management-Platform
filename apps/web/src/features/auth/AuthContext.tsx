@@ -10,16 +10,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import type { Permission } from '@dokandesk/shared';
 import { authApi } from '@/lib/endpoints';
-import {
-  getStoredTokens,
-  onAuthFailure,
-  setStoredTokens,
-} from '@/lib/api-client';
-import type {
-  AuthUser,
-  BranchSummary,
-  TenantSummary,
-} from '@/lib/types';
+import { getStoredTokens, onAuthFailure, setStoredTokens } from '@/lib/api-client';
+import type { AuthUser, BranchSummary, TenantSummary } from '@/lib/types';
 
 const BRANCH_STORAGE_KEY = 'dokandesk_active_branch_id';
 
@@ -32,6 +24,7 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (input: { email: string; password: string; tenantSlug?: string }) => Promise<void>;
+  demoLogin: (role: 'OWNER' | 'MANAGER' | 'CASHIER') => Promise<void>;
   registerShop: (input: {
     shopName: string;
     shopSlug: string;
@@ -123,9 +116,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [refreshProfile, clearSession]);
 
-  const login = useCallback(
-    async (input: { email: string; password: string; tenantSlug?: string }) => {
-      const res = await authApi.login(input);
+  const applyAuthSession = useCallback(
+    async (res: Awaited<ReturnType<typeof authApi.login>>) => {
       setStoredTokens(res.tokens);
       const userBranches = res.user.branches ?? [];
       setUser(res.user);
@@ -139,6 +131,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await refreshProfile();
     },
     [refreshProfile],
+  );
+
+  const login = useCallback(
+    async (input: { email: string; password: string; tenantSlug?: string }) => {
+      const res = await authApi.login(input);
+      await applyAuthSession(res);
+    },
+    [applyAuthSession],
+  );
+
+  const demoLogin = useCallback(
+    async (role: 'OWNER' | 'MANAGER' | 'CASHIER') => {
+      const res = await authApi.demoLogin(role);
+      await applyAuthSession(res);
+    },
+    [applyAuthSession],
   );
 
   const registerShop = useCallback(
@@ -200,6 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       isAuthenticated: Boolean(user && tenant),
       login,
+      demoLogin,
       registerShop,
       logout,
       refreshProfile,
@@ -214,6 +223,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveBranchId,
       isLoading,
       login,
+      demoLogin,
       registerShop,
       logout,
       refreshProfile,

@@ -14,6 +14,7 @@ describe('DokanDesk API (e2e)', () => {
   const mockPrismaService = {
     $connect: vi.fn().mockResolvedValue(undefined),
     $disconnect: vi.fn().mockResolvedValue(undefined),
+    $queryRaw: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
   };
 
   beforeAll(async () => {

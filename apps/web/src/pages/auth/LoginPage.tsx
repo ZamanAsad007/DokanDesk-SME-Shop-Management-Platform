@@ -10,7 +10,14 @@ import { formatApiError } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
@@ -21,10 +28,14 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export function LoginPage() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, login, demoLogin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [submitting, setSubmitting] = useState(false);
+  const [demoRoleLoading, setDemoRoleLoading] = useState<'OWNER' | 'MANAGER' | 'CASHIER' | null>(
+    null,
+  );
+  const isDemoLoginEnabled = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
 
   const fromPath = (location.state as { from?: string } | null)?.from || '/';
 
@@ -55,6 +66,19 @@ export function LoginPage() {
       toast.error(formatApiError(err, 'Unable to sign in'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const onDemoLogin = async (role: 'OWNER' | 'MANAGER' | 'CASHIER') => {
+    setDemoRoleLoading(role);
+    try {
+      await demoLogin(role);
+      toast.success(`Signed in to DokanDemo Superstore (${role.toLowerCase()})`);
+      navigate(fromPath, { replace: true });
+    } catch (err) {
+      toast.error(formatApiError(err, 'Unable to sign in to demo shop'));
+    } finally {
+      setDemoRoleLoading(null);
     }
   };
 
@@ -93,10 +117,7 @@ export function LoginPage() {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="password">Password</Label>
-                  <Link
-                    to="/forgot-password"
-                    className="text-xs text-primary hover:underline"
-                  >
+                  <Link to="/forgot-password" className="text-xs text-primary hover:underline">
                     Forgot password?
                   </Link>
                 </div>
@@ -118,16 +139,16 @@ export function LoginPage() {
                 <Label htmlFor="tenantSlug">
                   Shop Slug <span className="text-xs text-muted-foreground">(optional)</span>
                 </Label>
-                <Input
-                  id="tenantSlug"
-                  placeholder="demo-shop"
-                  {...form.register('tenantSlug')}
-                />
+                <Input id="tenantSlug" placeholder="demo-shop" {...form.register('tenantSlug')} />
               </div>
             </CardContent>
 
             <CardFooter className="flex flex-col gap-3">
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={submitting || Boolean(demoRoleLoading)}
+              >
                 {submitting ? 'Signing in...' : 'Sign in'}
               </Button>
               <p className="text-center text-xs text-muted-foreground">
@@ -139,6 +160,31 @@ export function LoginPage() {
             </CardFooter>
           </form>
         </Card>
+
+        {isDemoLoginEnabled ? (
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm">Try Demo Shop (DokanDemo Superstore)</CardTitle>
+              <CardDescription className="text-xs">
+                Explore fake seeded data across POS, inventory, dues, and reports.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-3 gap-2">
+              {(['OWNER', 'MANAGER', 'CASHIER'] as const).map((role) => (
+                <Button
+                  key={role}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={submitting || Boolean(demoRoleLoading)}
+                  onClick={() => void onDemoLogin(role)}
+                >
+                  {demoRoleLoading === role ? 'Loading...' : role[0] + role.slice(1).toLowerCase()}
+                </Button>
+              ))}
+            </CardContent>
+          </Card>
+        ) : null}
       </div>
     </div>
   );

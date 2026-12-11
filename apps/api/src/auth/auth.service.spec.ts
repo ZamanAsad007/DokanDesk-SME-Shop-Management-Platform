@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AuthService } from './auth.service.js';
 import { TokenService } from './services/token.service.js';
 import { LoginThrottlerService } from './services/throttler.service.js';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import argon2 from 'argon2';
 import { Role } from '@dokandesk/shared';
 
@@ -207,6 +207,45 @@ describe('AuthService', () => {
       });
       expect(result).toHaveProperty('accessToken');
       expect(result).toHaveProperty('refreshToken');
+    });
+  });
+
+  describe('demoLogin', () => {
+    it('rejects demoLogin when ENABLE_DEMO_LOGIN is not true', async () => {
+      delete process.env.ENABLE_DEMO_LOGIN;
+      await expect(authService.demoLogin({ role: 'OWNER' })).rejects.toThrow(ForbiddenException);
+    });
+
+    it('issues session tokens when ENABLE_DEMO_LOGIN is true and demo user exists', async () => {
+      process.env.ENABLE_DEMO_LOGIN = 'true';
+      try {
+        mockPrisma.user.findFirst.mockResolvedValue({
+          id: 'demo-owner-1',
+          email: 'demo-owner@dokandesk.test',
+          name: 'Demo Owner',
+          role: Role.OWNER,
+          status: 'ACTIVE',
+          is_super_admin: false,
+          tenant_id: 'demo-tenant-1',
+          tenant: {
+            id: 'demo-tenant-1',
+            name: 'DokanDemo Superstore',
+            slug: 'demo-shop',
+            status: 'ACTIVE',
+            currency: 'BDT',
+            vat_rate_percent: 5,
+            allow_negative_stock: false,
+          },
+          user_branches: [],
+        });
+
+        const result = await authService.demoLogin({ role: 'OWNER' });
+        expect(result.user.email).toBe('demo-owner@dokandesk.test');
+        expect(result.tenant.slug).toBe('demo-shop');
+        expect(result.tokens).toHaveProperty('accessToken');
+      } finally {
+        delete process.env.ENABLE_DEMO_LOGIN;
+      }
     });
   });
 });

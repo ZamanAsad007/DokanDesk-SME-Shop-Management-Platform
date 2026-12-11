@@ -50,5 +50,6 @@ describe('Environment Configuration Validation (Fail-Fast)', () => {
     expect(parsed.PORT).toBe(3000);
     expect(parsed.NODE_ENV).toBe('development');
     expect(parsed.LOG_LEVEL).toBe('info');
+    expect(parsed.ENABLE_DEMO_LOGIN).toBe('false');
   });
 });

@@ -26,6 +26,7 @@ export const envSchema = z.object({
   SMTP_PASS: z.string().optional().default(''),
   SMTP_FROM: z.string().default('noreply@dokandesk.local'),
   SUPER_ADMIN_EMAILS: z.string().optional().default(''),
+  ENABLE_DEMO_LOGIN: z.enum(['true', 'false']).default('false'),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

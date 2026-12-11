@@ -12,15 +12,14 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
-import {
-  AUTH_THROTTLE_LIMIT,
-  AUTH_THROTTLE_TTL_MS,
-} from '../common/security/security.config.js';
+import { AUTH_THROTTLE_LIMIT, AUTH_THROTTLE_TTL_MS } from '../common/security/security.config.js';
 import { AuthService } from './auth.service.js';
 import { registerShopSchema } from './dto/register-shop.dto.js';
 import type { RegisterShopDto } from './dto/register-shop.dto.js';
 import { loginSchema } from './dto/login.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
+import { demoLoginSchema } from './dto/demo-login.dto.js';
+import type { DemoLoginDto } from './dto/demo-login.dto.js';
 import { refreshTokenSchema } from './dto/refresh-token.dto.js';
 import type { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { forgotPasswordSchema, resetPasswordSchema } from './dto/password-reset.dto.js';
@@ -54,6 +53,18 @@ export class AuthController {
   async login(@Body(new ZodValidationPipe(loginSchema)) dto: LoginDto, @Req() req: Request) {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     return this.authService.login(dto, ip);
+  }
+
+  @Post('demo-login')
+  @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Sign in as a demo shop role (only active when ENABLE_DEMO_LOGIN=true)',
+  })
+  @ApiResponse({ status: 200, description: 'Demo authentication successful' })
+  @ApiResponse({ status: 403, description: 'Demo login is disabled' })
+  async demoLogin(@Body(new ZodValidationPipe(demoLoginSchema)) dto: DemoLoginDto) {
+    return this.authService.demoLogin(dto);
   }
 
   @Post('refresh')
