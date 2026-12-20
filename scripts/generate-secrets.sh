@@ -49,8 +49,25 @@ replace_or_append "JWT_ACCESS_SECRET" "$JWT_ACCESS_SECRET"
 replace_or_append "JWT_REFRESH_SECRET" "$JWT_REFRESH_SECRET"
 replace_or_append "POSTGRES_PASSWORD" "$DB_PASS"
 
+# Preserve existing DB settings from .env when rebuilding DATABASE_URL
+get_env_value() {
+  local key="$1"
+  local fallback="$2"
+  local line
+  line=$(grep -E "^${key}=" "$ENV_FILE" | tail -n 1 || true)
+  if [ -n "$line" ]; then
+    printf '%s' "${line#*=}"
+  else
+    printf '%s' "$fallback"
+  fi
+}
+
+DB_USER=$(get_env_value "POSTGRES_USER" "dokandesk_user")
+DB_PORT=$(get_env_value "POSTGRES_PORT" "5432")
+DB_NAME=$(get_env_value "POSTGRES_DB" "dokandesk_dev")
+
 # Update DATABASE_URL with the new password
-replace_or_append "DATABASE_URL" "postgresql://dokandesk_user:${DB_PASS}@localhost:5432/dokandesk_dev?schema=public"
+replace_or_append "DATABASE_URL" "postgresql://${DB_USER}:${DB_PASS}@localhost:${DB_PORT}/${DB_NAME}?schema=public"
 
 echo "Successfully updated secrets in $ENV_FILE."
 echo "Note: .env is gitignored and will never be committed or pushed."

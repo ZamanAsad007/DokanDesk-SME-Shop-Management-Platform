@@ -18,7 +18,19 @@ export const envSchema = z.object({
     .min(32, 'JWT_REFRESH_SECRET must be at least 32 characters long for security'),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
-  WEB_ORIGIN: z.string().url('WEB_ORIGIN must be a valid URL'),
+  WEB_ORIGIN: z
+    .string()
+    .min(1, 'WEB_ORIGIN must be a valid URL')
+    .refine(
+      (value) => {
+        const origins = value
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean);
+        return origins.length > 0 && origins.every((o) => z.string().url().safeParse(o).success);
+      },
+      { message: 'WEB_ORIGIN must be a valid URL or comma-separated list of URLs' },
+    ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),

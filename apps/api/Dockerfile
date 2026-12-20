@@ -35,6 +35,7 @@ COPY --from=builder --chown=dokandesk:dokandesk /app/package.json ./package.json
 COPY --from=builder --chown=dokandesk:dokandesk /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
 COPY --from=builder --chown=dokandesk:dokandesk /app/node_modules ./node_modules
 COPY --from=builder --chown=dokandesk:dokandesk /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=builder --chown=dokandesk:dokandesk /app/packages/shared/node_modules ./packages/shared/node_modules
 COPY --from=builder --chown=dokandesk:dokandesk /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder --chown=dokandesk:dokandesk /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder --chown=dokandesk:dokandesk /app/apps/api/node_modules ./apps/api/node_modules

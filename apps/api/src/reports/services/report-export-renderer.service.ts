@@ -332,9 +332,9 @@ export class ReportExportRendererService {
           subtitle: `Generated: ${nowStr} UTC`,
           summaryPairs: [
             ['Total Due', money(data.totalDuePaisa ?? 0)],
-            ['0-30 Days', money(data.days0To30Paisa ?? 0)],
-            ['31-60 Days', money(data.days31To60Paisa ?? 0)],
-            ['60+ Days', money(data.days61PlusPaisa ?? 0)],
+            ['0-30 Days', money(data.totalDays0To30Paisa ?? 0)],
+            ['31-60 Days', money(data.totalDays31To60Paisa ?? 0)],
+            ['60+ Days', money(data.totalDays61PlusPaisa ?? 0)],
           ],
           headers: [
             'Customer',
@@ -345,12 +345,12 @@ export class ReportExportRendererService {
             '60+ Days',
           ],
           rows: items.map((r) => [
-            r.customerName,
+            r.name ?? '',
             r.phone ?? '',
-            r.currentDuePaisa,
-            r.days0To30Paisa,
-            r.days31To60Paisa,
-            r.days61PlusPaisa,
+            r.currentDuePaisa ?? 0,
+            r.aging?.days0To30Paisa ?? 0,
+            r.aging?.days31To60Paisa ?? 0,
+            r.aging?.days61PlusPaisa ?? 0,
           ]),
         };
       }

@@ -182,7 +182,16 @@ async function fetchWithAuth(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-  if (response.status === 401 && !skipAuth && retryOn401 && !path.startsWith('/auth/')) {
+  const skipRefreshForAuthPath =
+    path === '/auth/login' ||
+    path === '/auth/refresh' ||
+    path === '/auth/register' ||
+    path === '/auth/demo-login' ||
+    path === '/auth/logout' ||
+    path === '/auth/forgot-password' ||
+    path === '/auth/reset-password';
+
+  if (response.status === 401 && !skipAuth && retryOn401 && !skipRefreshForAuthPath) {
     const refreshed = await performTokenRefresh();
     if (refreshed) {
       return fetchWithAuth(path, { ...options, retryOn401: false }, defaultAccept);

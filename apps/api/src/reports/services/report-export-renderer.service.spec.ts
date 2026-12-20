@@ -59,4 +59,37 @@ describe('ReportExportRendererService', () => {
     expect(res.buffer.subarray(0, 5).toString('utf-8')).toBe('%PDF-');
     expect(res.buffer.length).toBeGreaterThan(500);
   });
+
+  it('renders DUES_AGING CSV using customer aging report fields', async () => {
+    const res = await renderer.render({
+      tenantName: 'Dhaka General Store',
+      currency: 'BDT',
+      reportType: ReportType.DUES_AGING,
+      format: ReportExportFormat.CSV,
+      data: {
+        totalDuePaisa: 150000,
+        totalDays0To30Paisa: 50000,
+        totalDays31To60Paisa: 60000,
+        totalDays61PlusPaisa: 40000,
+        customers: [
+          {
+            name: 'Rahim Traders',
+            phone: '+8801700000000',
+            currentDuePaisa: 150000,
+            aging: {
+              days0To30Paisa: 50000,
+              days31To60Paisa: 60000,
+              days61PlusPaisa: 40000,
+            },
+          },
+        ],
+      },
+    });
+
+    const text = res.buffer.toString('utf-8');
+    expect(text).toContain('Rahim Traders');
+    expect(text).toContain('50000');
+    expect(text).toContain('60000');
+    expect(text).toContain('40000');
+  });
 });

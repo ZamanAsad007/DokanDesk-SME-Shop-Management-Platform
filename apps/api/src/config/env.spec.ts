@@ -38,6 +38,21 @@ describe('Environment Configuration Validation (Fail-Fast)', () => {
     expect(() => validateEnv(invalidEnv)).toThrow(/WEB_ORIGIN must be a valid URL/);
   });
 
+  it('accepts comma-separated valid URLs in WEB_ORIGIN and rejects invalid entries', () => {
+    const multiOrigin = validateEnv({
+      ...validEnv,
+      WEB_ORIGIN: 'http://localhost:5173, https://demo.dokandesk.example',
+    });
+    expect(multiOrigin.WEB_ORIGIN).toBe('http://localhost:5173, https://demo.dokandesk.example');
+
+    expect(() =>
+      validateEnv({
+        ...validEnv,
+        WEB_ORIGIN: 'http://localhost:5173, not-a-url',
+      }),
+    ).toThrow(/WEB_ORIGIN must be a valid URL/);
+  });
+
   it('applies defaults for optional variables', () => {
     const minimalEnv = {
       DATABASE_URL: 'postgresql://user:pass@localhost:5432/dokandesk?schema=public',
