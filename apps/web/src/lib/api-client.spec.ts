@@ -96,6 +96,53 @@ describe('apiRequest & token refresh lifecycle', () => {
     expect(getStoredTokens()?.refreshToken).toBe('refresh-new');
   });
 
+  it('refreshes expired access token on 401 from /auth/me', async () => {
+    setStoredTokens({
+      accessToken: 'expired-access',
+      refreshToken: 'refresh-old',
+      tokenType: 'Bearer',
+      expiresIn: 900,
+    });
+
+    let refreshCount = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const target = String(url);
+      if (target.endsWith('/auth/refresh')) {
+        refreshCount++;
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              accessToken: 'access-new',
+              refreshToken: 'refresh-new',
+              tokenType: 'Bearer',
+              expiresIn: 900,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      const authHeader = (init?.headers as Record<string, string>)?.Authorization;
+      if (authHeader === 'Bearer expired-access') {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: 'UNAUTHORIZED', message: 'Expired' },
+          }),
+          { status: 401, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ success: true, data: { id: 'u-1' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const profile = await apiRequest<{ id: string }>('/auth/me');
+    expect(refreshCount).toBe(1);
+    expect(profile).toEqual({ id: 'u-1' });
+  });
+
   it('clears tokens and notifies listeners when refresh fails', async () => {
     setStoredTokens({
       accessToken: 'expired-access',

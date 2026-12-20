@@ -781,10 +781,14 @@ export class SalesService {
       }
 
       if (cashRefundPaisa > 0 && this.accountsService) {
+        const resolvedRefundMethod =
+          !dto.refundMethod || dto.refundMethod === 'AUTO'
+            ? SalePaymentMethod.CASH
+            : dto.refundMethod;
         await this.accountsService.recordByPaymentMethodInternal(tx, {
           tenantId,
           branchId: sale.branch_id,
-          paymentMethod: dto.refundMethod ?? SalePaymentMethod.CASH,
+          paymentMethod: resolvedRefundMethod,
           type: AccountTransactionType.SALE_REFUND,
           direction: AccountTransactionDirection.OUTFLOW,
           amountPaisa: cashRefundPaisa,

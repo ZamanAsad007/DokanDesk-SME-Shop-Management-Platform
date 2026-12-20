@@ -642,6 +642,42 @@ export class CatalogService {
       }
     }
 
+    if (dto.unitId !== undefined) {
+      const unit = await this.prisma.unit.findFirst({
+        where: { id: dto.unitId, tenant_id: tenantId },
+      });
+      if (!unit) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: 'Specified unit not found in this shop',
+        });
+      }
+    }
+
+    if (dto.categoryId) {
+      const cat = await this.prisma.category.findFirst({
+        where: { id: dto.categoryId, tenant_id: tenantId },
+      });
+      if (!cat) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: 'Specified category not found in this shop',
+        });
+      }
+    }
+
+    if (dto.brandId) {
+      const br = await this.prisma.brand.findFirst({
+        where: { id: dto.brandId, tenant_id: tenantId },
+      });
+      if (!br) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: 'Specified brand not found in this shop',
+        });
+      }
+    }
+
     const priceChanged =
       (dto.costPricePaisa !== undefined && BigInt(dto.costPricePaisa) !== product.cost_price) ||
       (dto.sellingPricePaisa !== undefined &&

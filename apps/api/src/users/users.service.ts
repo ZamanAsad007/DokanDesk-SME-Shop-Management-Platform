@@ -180,17 +180,19 @@ export class UsersService {
     }
 
     // Protect last owner from demotion or suspension
-    if (user.role === Role.OWNER && (dto.role !== undefined || dto.status !== undefined)) {
-      if (dto.role !== Role.OWNER || dto.status !== 'ACTIVE') {
-        const ownerCount = await this.prisma.user.count({
-          where: { tenant_id: tenantId, role: Role.OWNER, status: 'ACTIVE' },
+    if (
+      user.role === Role.OWNER &&
+      ((dto.role !== undefined && dto.role !== Role.OWNER) ||
+        (dto.status !== undefined && dto.status !== 'ACTIVE'))
+    ) {
+      const ownerCount = await this.prisma.user.count({
+        where: { tenant_id: tenantId, role: Role.OWNER, status: 'ACTIVE' },
+      });
+      if (ownerCount <= 1) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: 'Cannot demote or deactivate the only active owner of the shop',
         });
-        if (ownerCount <= 1) {
-          throw new BadRequestException({
-            code: ApiErrorCode.BAD_REQUEST,
-            message: 'Cannot demote or deactivate the only active owner of the shop',
-          });
-        }
       }
     }
 
@@ -209,14 +211,30 @@ export class UsersService {
       });
 
       if (dto.branchIds !== undefined) {
+        const uniqueBranchIds = [...new Set(dto.branchIds)];
+
+        if (uniqueBranchIds.length > 0) {
+          // Validate branches belong to this tenant
+          const branches = await tx.branch.findMany({
+            where: { tenant_id: tenantId, id: { in: uniqueBranchIds } },
+          });
+
+          if (branches.length !== uniqueBranchIds.length) {
+            throw new BadRequestException({
+              code: ApiErrorCode.BAD_REQUEST,
+              message: 'One or more specified branch IDs do not belong to this shop',
+            });
+          }
+        }
+
         // Replace branch assignments
         await tx.userBranch.deleteMany({
           where: { user_id: id, tenant_id: tenantId },
         });
 
-        if (dto.branchIds.length > 0) {
+        if (uniqueBranchIds.length > 0) {
           await tx.userBranch.createMany({
-            data: dto.branchIds.map((bId) => ({
+            data: uniqueBranchIds.map((bId) => ({
               tenant_id: tenantId,
               user_id: id,
               branch_id: bId,
