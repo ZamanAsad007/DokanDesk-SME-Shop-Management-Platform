@@ -11,12 +11,14 @@ import type {
   CsvImportReport,
   Customer,
   CustomerAgingResponse,
+  CustomerGroup,
   CustomerLedgerEntry,
   CustomerPayment,
   CustomerStatementData,
   DashboardSummaryResponse,
   DayBookResponse,
   DeadStockResponse,
+  DeliveryChallan,
   Expense,
   ExpenseAttachment,
   ExpenseCategory,
@@ -29,14 +31,18 @@ import type {
   PaginationMeta,
   PayablesReport,
   PlanItem,
+  PriceList,
   ProductDetail,
   ProductListItem,
+  PublicQuotation,
   PurchaseInvoice,
   PurchaseReturn,
+  Quotation,
   ReceivablesPayablesSummary,
   ReconciliationRunItem,
   ReportCatalogItem,
   ReportExportRecord,
+  ResolvedPriceItem,
   SaleDetail,
   SaleListItem,
   SaleReturnDetail,
@@ -45,6 +51,7 @@ import type {
   SalesByCategoryResponse,
   SalesByDayResponse,
   SalesByProductResponse,
+  SalesOrder,
   ShiftCashMovement,
   ShiftReportItem,
   ShiftSummary,
@@ -77,19 +84,29 @@ import type {
   CollectPaymentBodyInput,
   CreateAccountTransactionInput,
   CreateCustomerInput,
+  CreateCustomerGroupInput,
   CreateCustomerLedgerAdjustmentInput,
+  CreateDeliveryChallanInput,
   CreateExpenseCategoryInput,
   CreateExpenseInput,
   CreateHeldCartInput,
+  CreateInvoiceFromChallansInput,
   CreateMoneyAccountInput,
   CreatePlanInput,
+  CreatePriceListInput,
   CreatePurchaseInvoiceInput,
   CreatePurchaseReturnInput,
+  CreateQuotationInput,
   CreateReportExportInput,
   CreateSaleInput,
   CreateSaleReturnInput,
+  CreateSalesOrderInput,
   CreateSupplierInput,
   CreateSupplierPaymentInput,
+  ResolvePricesInput,
+  UpdateCustomerGroupInput,
+  UpdatePriceListInput,
+  UpsertPriceListItemsInput,
   ExpenseStatus,
   JobType,
   MoneyAccountType,
@@ -928,4 +945,117 @@ export const superAdminApi = {
 
   runPlatformJob: (data: { jobType: JobType; tenantId?: string; minDueDays?: number }) =>
     apiRequest<Record<string, unknown>>('/super-admin/jobs/run', { method: 'POST', body: data }),
+};
+
+export const b2bApi = {
+  // Customer Groups
+  listCustomerGroups: (query: { search?: string; isActive?: boolean; page?: number; limit?: number } = {}) =>
+    apiRequestPaginated<CustomerGroup[]>('/b2b/customer-groups', { query }),
+
+  createCustomerGroup: (data: Partial<CreateCustomerGroupInput> & { name: string; code: string }) =>
+    apiRequest<CustomerGroup>('/b2b/customer-groups', { method: 'POST', body: data }),
+
+  updateCustomerGroup: (id: string, data: UpdateCustomerGroupInput) =>
+    apiRequest<CustomerGroup>(`/b2b/customer-groups/${id}`, { method: 'PATCH', body: data }),
+
+  deleteCustomerGroup: (id: string) =>
+    apiRequest<CustomerGroup>(`/b2b/customer-groups/${id}`, { method: 'DELETE' }),
+
+  // Price Lists
+  listPriceLists: (
+    query: { customerGroupId?: string; isActive?: boolean; search?: string; page?: number; limit?: number } = {},
+  ) => apiRequestPaginated<PriceList[]>('/b2b/price-lists', { query }),
+
+  getPriceList: (id: string) => apiRequest<PriceList>(`/b2b/price-lists/${id}`),
+
+  createPriceList: (data: Partial<CreatePriceListInput> & { name: string }) =>
+    apiRequest<PriceList>('/b2b/price-lists', { method: 'POST', body: data }),
+
+  updatePriceList: (id: string, data: UpdatePriceListInput) =>
+    apiRequest<PriceList>(`/b2b/price-lists/${id}`, { method: 'PATCH', body: data }),
+
+  upsertPriceListItems: (id: string, data: UpsertPriceListItemsInput) =>
+    apiRequest<PriceList>(`/b2b/price-lists/${id}/items`, { method: 'PUT', body: data }),
+
+  deletePriceList: (id: string) =>
+    apiRequest<PriceList>(`/b2b/price-lists/${id}`, { method: 'DELETE' }),
+
+  resolvePrices: (data: ResolvePricesInput) =>
+    apiRequest<{ customerGroupId: string | null; items: ResolvedPriceItem[] }>(
+      '/b2b/price-lists/resolve',
+      { method: 'POST', body: data },
+    ),
+
+  // Quotations
+  listQuotations: (
+    query: { branchId?: string; customerId?: string; status?: string; search?: string; page?: number; limit?: number } = {},
+  ) => apiRequestPaginated<Quotation[]>('/b2b/quotations', { query }),
+
+  getQuotation: (id: string) => apiRequest<Quotation>(`/b2b/quotations/${id}`),
+
+  createQuotation: (data: CreateQuotationInput) =>
+    apiRequest<Quotation>('/b2b/quotations', { method: 'POST', body: data }),
+
+  sendQuotation: (id: string, data: { sendEmail?: boolean; recipientEmail?: string } = {}) =>
+    apiRequest<Quotation>(`/b2b/quotations/${id}/send`, { method: 'POST', body: data }),
+
+  expireQuotation: (id: string) =>
+    apiRequest<Quotation>(`/b2b/quotations/${id}/expire`, { method: 'POST' }),
+
+  cancelQuotation: (id: string) =>
+    apiRequest<Quotation>(`/b2b/quotations/${id}/cancel`, { method: 'POST' }),
+
+  convertQuotation: (
+    id: string,
+    data: { expectedDeliveryDate?: string; creditTermsDays?: number; notes?: string } = {},
+  ) => apiRequest<SalesOrder>(`/b2b/quotations/${id}/convert`, { method: 'POST', body: data }),
+
+  downloadQuotationPdf: (id: string) => apiDownloadBlob(`/b2b/quotations/${id}/pdf`),
+
+  getPublicQuotation: (token: string) =>
+    apiRequest<PublicQuotation>(`/b2b/public/quotations/${token}`),
+
+  // Sales Orders
+  listSalesOrders: (
+    query: { branchId?: string; customerId?: string; status?: string; search?: string; page?: number; limit?: number } = {},
+  ) => apiRequestPaginated<SalesOrder[]>('/b2b/orders', { query }),
+
+  getSalesOrder: (id: string) => apiRequest<SalesOrder>(`/b2b/orders/${id}`),
+
+  createSalesOrder: (data: CreateSalesOrderInput) =>
+    apiRequest<SalesOrder>('/b2b/orders', { method: 'POST', body: data }),
+
+  confirmSalesOrder: (id: string) =>
+    apiRequest<SalesOrder>(`/b2b/orders/${id}/confirm`, { method: 'POST' }),
+
+  cancelSalesOrder: (id: string, reason: string) =>
+    apiRequest<SalesOrder>(`/b2b/orders/${id}/cancel`, { method: 'POST', body: { reason } }),
+
+  downloadSalesOrderPdf: (id: string) => apiDownloadBlob(`/b2b/orders/${id}/pdf`),
+
+  // Delivery Challans & Invoicing
+  listDeliveryChallans: (
+    query: {
+      branchId?: string;
+      customerId?: string;
+      salesOrderId?: string;
+      status?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<DeliveryChallan[]>('/b2b/challans', { query }),
+
+  getDeliveryChallan: (id: string) => apiRequest<DeliveryChallan>(`/b2b/challans/${id}`),
+
+  createDeliveryChallan: (salesOrderId: string, data: CreateDeliveryChallanInput) =>
+    apiRequest<DeliveryChallan>(`/b2b/orders/${salesOrderId}/challans`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  downloadDeliveryChallanPdf: (id: string) => apiDownloadBlob(`/b2b/challans/${id}/pdf`),
+
+  createInvoiceFromChallans: (data: CreateInvoiceFromChallansInput) =>
+    apiRequest<SaleDetail>('/b2b/invoices/from-challans', { method: 'POST', body: data }),
 };

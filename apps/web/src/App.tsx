@@ -38,6 +38,13 @@ import { CashBookPage } from '@/pages/accounts/CashBookPage';
 import { AuditLogsPage } from '@/pages/platform/AuditLogsPage';
 import { JobsAndNotificationsPage } from '@/pages/platform/JobsAndNotificationsPage';
 import { SuperAdminPage } from '@/pages/super-admin/SuperAdminPage';
+import { CustomerGroupsPage } from '@/pages/b2b/CustomerGroupsPage';
+import { PriceListsPage } from '@/pages/b2b/PriceListsPage';
+import { QuotationsPage } from '@/pages/b2b/QuotationsPage';
+import { SalesOrdersPage } from '@/pages/b2b/SalesOrdersPage';
+import { SalesOrderDetailPage } from '@/pages/b2b/SalesOrderDetailPage';
+import { DeliveryChallansPage } from '@/pages/b2b/DeliveryChallansPage';
+import { PublicQuotationPage } from '@/pages/b2b/PublicQuotationPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -55,6 +62,7 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/quotes/public/:token" element={<PublicQuotationPage />} />
 
       <Route
         path="/pos"
@@ -161,6 +169,63 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.CUSTOMERS_VIEW]}>
               <CustomerDetailPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/b2b/customer-groups"
+          element={
+            <ProtectedRoute
+              anyPermission={[
+                Permission.PRICELISTS_MANAGE,
+                Permission.CUSTOMERS_MANAGE,
+                Permission.CUSTOMERS_VIEW,
+              ]}
+            >
+              <CustomerGroupsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/b2b/price-lists"
+          element={
+            <ProtectedRoute anyPermission={[Permission.PRICELISTS_MANAGE, Permission.CATALOG_PRICING_VIEW]}>
+              <PriceListsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/b2b/quotations"
+          element={
+            <ProtectedRoute
+              anyPermission={[Permission.QUOTES_MANAGE, Permission.ORDERS_MANAGE, Permission.SALES_VIEW]}
+            >
+              <QuotationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/b2b/orders"
+          element={
+            <ProtectedRoute anyPermission={[Permission.ORDERS_MANAGE, Permission.SALES_VIEW]}>
+              <SalesOrdersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/b2b/orders/:id"
+          element={
+            <ProtectedRoute anyPermission={[Permission.ORDERS_MANAGE, Permission.SALES_VIEW]}>
+              <SalesOrderDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/b2b/challans"
+          element={
+            <ProtectedRoute anyPermission={[Permission.ORDERS_MANAGE, Permission.SALES_VIEW]}>
+              <DeliveryChallansPage />
             </ProtectedRoute>
           }
         />

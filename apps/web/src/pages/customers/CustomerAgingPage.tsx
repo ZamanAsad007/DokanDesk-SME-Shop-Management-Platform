@@ -14,6 +14,7 @@ import {
   type CollectPaymentTarget,
 } from '@/components/customers/CollectPaymentDialog';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -86,7 +87,7 @@ export function CustomerAgingPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-muted-foreground">
@@ -100,6 +101,32 @@ export function CustomerAgingPage() {
             <p className="mt-1 text-xs text-muted-foreground">
               Across {report?.customerCount ?? 0} customers
             </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-medium text-muted-foreground">
+              Within Terms (Not Due)
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-emerald-700">
+              <MoneyDisplay paisa={report?.totalNotDueYetPaisa ?? 0} />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-medium text-muted-foreground">
+              Past Terms Overdue
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-destructive">
+              <MoneyDisplay paisa={report?.totalOverduePaisa ?? 0} />
+            </div>
           </CardContent>
         </Card>
 
@@ -153,7 +180,10 @@ export function CustomerAgingPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Customer</TableHead>
+                <TableHead>Terms</TableHead>
                 <TableHead>Phone</TableHead>
+                <TableHead className="text-right">Within Terms</TableHead>
+                <TableHead className="text-right">Overdue</TableHead>
                 <TableHead className="text-right">0–30 Days</TableHead>
                 <TableHead className="text-right">31–60 Days</TableHead>
                 <TableHead className="text-right">60+ Days</TableHead>
@@ -172,7 +202,20 @@ export function CustomerAgingPage() {
                       {row.name}
                     </Link>
                   </TableCell>
+                  <TableCell className="text-xs">
+                    {row.creditTermsDays && row.creditTermsDays > 0 ? (
+                      <Badge variant="outline">Net {row.creditTermsDays}</Badge>
+                    ) : (
+                      <span className="text-muted-foreground">Net 0</span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-sm">{row.phone || '—'}</TableCell>
+                  <TableCell className="text-right text-emerald-700">
+                    <MoneyDisplay paisa={row.aging.notDueYetPaisa ?? 0} />
+                  </TableCell>
+                  <TableCell className="text-right text-destructive">
+                    <MoneyDisplay paisa={row.aging.overduePaisa ?? 0} />
+                  </TableCell>
                   <TableCell className="text-right">
                     <MoneyDisplay paisa={row.aging.days0To30Paisa} />
                   </TableCell>
