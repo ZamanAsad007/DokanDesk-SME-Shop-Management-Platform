@@ -30,7 +30,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/features/theme/ThemeContext';
 import { setAppLanguage } from '@/i18n';
-import { catalogApi, inventoryApi, salesApi, tenantsApi } from '@/lib/endpoints';
+import { b2bApi, catalogApi, inventoryApi, salesApi, tenantsApi } from '@/lib/endpoints';
 import { formatApiError } from '@/lib/api-client';
 import type { Customer, ProductListItem, SaleDetail } from '@/lib/types';
 import {
@@ -115,6 +115,71 @@ export function PosPage() {
       setIdempotencyKey(generateIdempotencyKey());
     }
   }, [cartSignature]);
+
+  // Live tiered price resolution by customer group and item quantity
+  const pricingLookupKey = useMemo(
+    () =>
+      JSON.stringify({
+        customerId: selectedCustomer?.id ?? null,
+        items: cartItems.map((i) => ({
+          productId: i.productId,
+          variantId: i.variantId ?? null,
+          quantity: i.quantity,
+        })),
+      }),
+    [selectedCustomer?.id, cartItems],
+  );
+
+  useEffect(() => {
+    if (cartItems.length === 0 || typeof b2bApi?.resolvePrices !== 'function') {
+      return;
+    }
+
+    let cancelled = false;
+    const payload = JSON.parse(pricingLookupKey) as {
+      customerId: string | null;
+      items: Array<{ productId: string; variantId: string | null; quantity: number }>;
+    };
+
+    void b2bApi
+      .resolvePrices(payload)
+      .then((res) => {
+        if (cancelled) return;
+        const resolvedMap = new Map(
+          res.items.map((r) => [`${r.productId}:${r.variantId ?? ''}`, r]),
+        );
+        setCartItems((prev) => {
+          let changed = false;
+          const next = prev.map((item) => {
+            const match = resolvedMap.get(`${item.productId}:${item.variantId ?? ''}`);
+            if (!match) return item;
+            const nextPrice = match.unitPricePaisa;
+            const nextListName = match.appliedPriceListName ?? null;
+            if (
+              item.unitPricePaisa === nextPrice &&
+              (item.appliedPriceListName ?? null) === nextListName
+            ) {
+              return item;
+            }
+            changed = true;
+            return {
+              ...item,
+              baseUnitPricePaisa: item.baseUnitPricePaisa ?? match.baseUnitPricePaisa,
+              unitPricePaisa: nextPrice,
+              appliedPriceListName: nextListName,
+            };
+          });
+          return changed ? next : prev;
+        });
+      })
+      .catch(() => {
+        // Non-blocking: keep base catalog prices if price resolution is unavailable
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pricingLookupKey, cartItems.length]);
 
   // Modal states
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -702,6 +767,11 @@ export function PosPage() {
                 <span className="truncate text-sm font-semibold">
                   {selectedCustomer ? selectedCustomer.name : 'Walk-in Customer'}
                 </span>
+                {selectedCustomer?.customer_group ? (
+                  <Badge variant="secondary" className="text-[10px]">
+                    {selectedCustomer.customer_group.name}
+                  </Badge>
+                ) : null}
                 {selectedCustomer && selectedCustomer.current_due_paisa > 0 ? (
                   <Badge variant="warning" className="text-[10px]">
                     Due: <MoneyDisplay paisa={selectedCustomer.current_due_paisa} />
@@ -772,10 +842,17 @@ export function PosPage() {
                           <p className="truncate text-sm font-medium text-foreground">
                             {item.name}
                           </p>
-                          <p className="text-xs text-muted-foreground">
-                            {item.sku} · <MoneyDisplay paisa={item.unitPricePaisa} /> /{' '}
-                            {item.unitCode}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <span>
+                              {item.sku} · <MoneyDisplay paisa={item.unitPricePaisa} /> /{' '}
+                              {item.unitCode}
+                            </span>
+                            {item.appliedPriceListName ? (
+                              <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                                {item.appliedPriceListName}
+                              </Badge>
+                            ) : null}
+                          </div>
                         </div>
 
                         <div className="text-right">

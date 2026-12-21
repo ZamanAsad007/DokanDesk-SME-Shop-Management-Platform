@@ -285,6 +285,14 @@ export interface Customer {
   email: string | null;
   address: string | null;
   notes: string | null;
+  customer_group_id?: string | null;
+  customer_group?: {
+    id: string;
+    name: string;
+    code: string;
+    default_credit_terms_days: number;
+  } | null;
+  credit_terms_days?: number | null;
   credit_limit_paisa: number | null;
   opening_due_paisa: number;
   current_due_paisa: number;
@@ -640,6 +648,11 @@ export interface CustomerAgingBreakdown {
   days0To30Paisa: number;
   days31To60Paisa: number;
   days61PlusPaisa: number;
+  notDueYetPaisa?: number;
+  overduePaisa?: number;
+  overdue1To30Paisa?: number;
+  overdue31To60Paisa?: number;
+  overdue61PlusPaisa?: number;
   totalDuePaisa: number;
   advanceCreditPaisa: number;
   netBalancePaisa: number;
@@ -652,6 +665,8 @@ export interface CustomerAgingResponse {
     phone: string | null;
     credit_limit_paisa: number | null;
     current_due_paisa: number;
+    credit_terms_days?: number | null;
+    customer_group?: { id: string; name: string; code: string } | null;
   };
   asOfDate: string;
   aging: CustomerAgingBreakdown;
@@ -664,11 +679,15 @@ export interface ShopAgingReport {
   totalDays0To30Paisa: number;
   totalDays31To60Paisa: number;
   totalDays61PlusPaisa: number;
+  totalNotDueYetPaisa?: number;
+  totalOverduePaisa?: number;
   totalAdvanceCreditPaisa: number;
   customers: Array<{
     customerId: string;
     name: string;
     phone: string | null;
+    customerGroup?: { id: string; name: string; code: string } | null;
+    creditTermsDays?: number;
     creditLimitPaisa: number | null;
     currentDuePaisa: number;
     aging: CustomerAgingBreakdown;
@@ -1294,4 +1313,223 @@ export interface SuperAdminTenantDetail extends SuperAdminTenantItem {
   };
   recentReconciliations: Array<Record<string, unknown>>;
   recentAuditLogs: Array<Record<string, unknown>>;
+}
+
+// ================= WHOLESALE & B2B (PHASE 23) =================
+
+export interface CustomerGroup {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  default_credit_terms_days: number;
+  is_default: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  _count?: { customers: number; price_lists: number };
+}
+
+export interface PriceListItem {
+  id: string;
+  price_list_id: string;
+  product_id: string;
+  variant_id: string | null;
+  min_qty: number;
+  unit_price_paisa: number;
+  product?: { id: string; name: string; sku: string; selling_price: number };
+  variant?: { id: string; name: string; sku: string; selling_price: number | null } | null;
+}
+
+export interface PriceList {
+  id: string;
+  tenant_id: string;
+  customer_group_id: string | null;
+  name: string;
+  description: string | null;
+  priority: number;
+  valid_from: string | null;
+  valid_to: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  customer_group?: { id: string; name: string; code: string } | null;
+  items?: PriceListItem[];
+  _count?: { items: number };
+}
+
+export interface ResolvedPriceItem {
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  unitPricePaisa: number;
+  baseUnitPricePaisa: number;
+  appliedPriceListId: string | null;
+  appliedPriceListName: string | null;
+  appliedMinQty: number | null;
+  source: 'GROUP_PRICE_LIST' | 'GENERAL_PRICE_LIST' | 'BASE_PRICE';
+}
+
+export interface QuotationItem {
+  id: string;
+  quotation_id: string;
+  product_id: string;
+  variant_id: string | null;
+  product_name: string;
+  sku: string;
+  quantity: number;
+  unit_price_paisa: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  vat_rate_percent: number;
+  vat_paisa: number;
+  total_paisa: number;
+}
+
+export interface Quotation {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  customer_id: string;
+  quote_number: string;
+  status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'CONVERTED' | 'EXPIRED' | 'CANCELLED';
+  public_token: string | null;
+  sent_at: string | null;
+  valid_until: string | null;
+  credit_terms_days: number | null;
+  subtotal_paisa: number;
+  line_discount_paisa: number;
+  order_discount_paisa: number;
+  discount_paisa: number;
+  vat_paisa: number;
+  total_paisa: number;
+  notes: string | null;
+  terms_and_conditions: string | null;
+  converted_order_id: string | null;
+  created_at: string;
+  branch?: { id: string; name: string; code: string; address?: string | null; phone?: string | null };
+  customer?: { id: string; name: string; phone: string | null; email?: string | null; address?: string | null };
+  items?: QuotationItem[];
+  _count?: { items: number };
+}
+
+export interface PublicQuotation {
+  quoteNumber: string;
+  status: string;
+  createdAt: string;
+  validUntil: string | null;
+  creditTermsDays: number | null;
+  tenant: { name: string; currency: string };
+  branch: { name: string; code: string; address: string | null; phone: string | null };
+  customerName: string;
+  subtotalPaisa: number;
+  discountPaisa: number;
+  vatPaisa: number;
+  totalPaisa: number;
+  notes: string | null;
+  termsAndConditions: string | null;
+  items: Array<{
+    productName: string;
+    sku: string;
+    quantity: number;
+    unitPricePaisa: number;
+    discountPaisa: number;
+    vatPaisa: number;
+    totalPaisa: number;
+  }>;
+}
+
+export interface SalesOrderItem {
+  id: string;
+  sales_order_id: string;
+  product_id: string;
+  variant_id: string | null;
+  product_name: string;
+  sku: string;
+  ordered_quantity: number;
+  reserved_quantity: number;
+  delivered_quantity: number;
+  invoiced_quantity: number;
+  unit_price_paisa: number;
+  unit_cost_paisa: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  vat_rate_percent: number;
+  vat_paisa: number;
+  total_paisa: number;
+}
+
+export interface SalesOrder {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  customer_id: string;
+  quotation_id: string | null;
+  order_number: string;
+  status: 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_DELIVERED' | 'DELIVERED' | 'CANCELLED';
+  expected_delivery_date: string | null;
+  credit_terms_days: number | null;
+  subtotal_paisa: number;
+  discount_paisa: number;
+  vat_paisa: number;
+  total_paisa: number;
+  notes: string | null;
+  confirmed_at: string | null;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  created_at: string;
+  branch?: { id: string; name: string; code: string };
+  customer?: { id: string; name: string; phone: string | null; address?: string | null };
+  quotation?: { id: string; quote_number: string } | null;
+  items?: SalesOrderItem[];
+  challans?: Array<{ id: string; challan_number: string; status: string; dispatched_at: string }>;
+  sales?: Array<{
+    id: string;
+    invoice_number: string;
+    total_paisa: number;
+    paid_paisa: number;
+    due_paisa: number;
+    status: string;
+    created_at: string;
+  }>;
+  _count?: { items: number; challans: number; sales: number };
+}
+
+export interface DeliveryChallanItem {
+  id: string;
+  delivery_challan_id: string;
+  sales_order_item_id: string;
+  product_id: string;
+  variant_id: string | null;
+  product_name: string;
+  sku: string;
+  quantity: number;
+  invoiced_quantity: number;
+}
+
+export interface DeliveryChallan {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  customer_id: string;
+  sales_order_id: string;
+  challan_number: string;
+  status: 'DISPATCHED' | 'PARTIALLY_INVOICED' | 'INVOICED' | 'CANCELLED';
+  dispatched_at: string;
+  delivery_address: string | null;
+  driver_name: string | null;
+  vehicle_number: string | null;
+  notes: string | null;
+  branch?: { id: string; name: string; code: string };
+  customer?: { id: string; name: string; phone: string | null; address?: string | null };
+  sales_order?: { id: string; order_number: string; status: string; credit_terms_days?: number | null };
+  items: DeliveryChallanItem[];
+  billings?: Array<{
+    id: string;
+    sale_id: string;
+    delivery_challan_item_id: string;
+    quantity: number;
+    sale?: { id: string; invoice_number: string; total_paisa: number; due_date: string | null };
+  }>;
 }

@@ -26,7 +26,9 @@ export interface PosCartItem {
   sku: string;
   barcode?: string | null;
   unitCode: string;
+  baseUnitPricePaisa?: number;
   unitPricePaisa: number;
+  appliedPriceListName?: string | null;
   productVatRatePercent: number;
   quantity: number;
   discount: PosDiscountConfig;
@@ -61,7 +63,9 @@ export function productToCartItem(product: ProductListItem, quantity = 1): PosCa
     sku: product.sku,
     barcode: product.barcode,
     unitCode: product.unit.code,
+    baseUnitPricePaisa: product.sellingPricePaisa,
     unitPricePaisa: product.sellingPricePaisa,
+    appliedPriceListName: null,
     productVatRatePercent: product.vatRatePercent,
     quantity,
     discount: { mode: 'NONE', value: 0 },

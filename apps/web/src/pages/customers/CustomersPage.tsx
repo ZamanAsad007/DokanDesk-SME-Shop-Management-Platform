@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
-import { customersApi } from '@/lib/endpoints';
+import { b2bApi, customersApi } from '@/lib/endpoints';
 import { formatApiError } from '@/lib/api-client';
 import type { Customer } from '@/lib/types';
 import { PageHeader } from '@/components/shared/page-header';
@@ -34,6 +34,13 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -59,6 +66,8 @@ const customerFormSchema = z.object({
   notes: z.string().trim().max(500).optional(),
   creditLimit: z.union([z.coerce.number().min(0, 'Credit limit cannot be negative'), z.literal('')]).optional(),
   openingDue: z.coerce.number().default(0),
+  customerGroupId: z.string().optional(),
+  creditTermsDays: z.union([z.coerce.number().int().min(0).max(365), z.literal('')]).optional(),
   isActive: z.boolean().default(true),
 });
 
@@ -98,6 +107,13 @@ export function CustomersPage() {
       }),
   });
 
+  const groupsQuery = useQuery({
+    queryKey: ['b2b', 'customer-groups', 'select'],
+    queryFn: () => b2bApi.listCustomerGroups({ isActive: true, limit: 100 }),
+    enabled: formOpen,
+    retry: false,
+  });
+
   const form = useForm<CustomerFormValues>({
     resolver: zodResolver(customerFormSchema),
     defaultValues: {
@@ -108,6 +124,8 @@ export function CustomersPage() {
       notes: '',
       creditLimit: '',
       openingDue: 0,
+      customerGroupId: 'none',
+      creditTermsDays: '',
       isActive: true,
     },
   });
@@ -122,6 +140,8 @@ export function CustomersPage() {
       notes: '',
       creditLimit: '',
       openingDue: 0,
+      customerGroupId: 'none',
+      creditTermsDays: '',
       isActive: true,
     });
     setFormOpen(true);
@@ -138,6 +158,11 @@ export function CustomersPage() {
       creditLimit:
         customer.credit_limit_paisa !== null ? Number(fromPaisa(customer.credit_limit_paisa)) : '',
       openingDue: 0,
+      customerGroupId: customer.customer_group_id ?? 'none',
+      creditTermsDays:
+        customer.credit_terms_days !== null && customer.credit_terms_days !== undefined
+          ? customer.credit_terms_days
+          : '',
       isActive: customer.is_active,
     });
     setFormOpen(true);
@@ -149,6 +174,12 @@ export function CustomersPage() {
         values.creditLimit === '' || values.creditLimit === undefined
           ? null
           : toPaisa(Number(values.creditLimit));
+      const customerGroupId =
+        values.customerGroupId && values.customerGroupId !== 'none' ? values.customerGroupId : null;
+      const creditTermsDays =
+        values.creditTermsDays === '' || values.creditTermsDays === undefined
+          ? null
+          : Number(values.creditTermsDays);
 
       const base = {
         name: values.name,
@@ -157,6 +188,8 @@ export function CustomersPage() {
         address: values.address || null,
         notes: values.notes || null,
         creditLimitPaisa,
+        customerGroupId,
+        creditTermsDays,
       };
 
       if (editingCustomer) {
@@ -253,6 +286,7 @@ export function CustomersPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Customer</TableHead>
+                <TableHead>Group &amp; Terms</TableHead>
                 <TableHead>Phone</TableHead>
                 <TableHead className="text-right">Credit Limit</TableHead>
                 <TableHead className="text-right">Current Due</TableHead>
@@ -261,7 +295,12 @@ export function CustomersPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {customers.map((customer) => (
+              {customers.map((customer) => {
+                const effectiveTerms =
+                  customer.credit_terms_days ??
+                  customer.customer_group?.default_credit_terms_days ??
+                  0;
+                return (
                 <TableRow key={customer.id}>
                   <TableCell>
                     <Link
@@ -273,6 +312,22 @@ export function CustomersPage() {
                     {customer.address && (
                       <div className="text-xs text-muted-foreground">{customer.address}</div>
                     )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {customer.customer_group ? (
+                        <Badge variant="outline" className="text-[11px]">
+                          {customer.customer_group.name}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Default</span>
+                      )}
+                      {effectiveTerms > 0 ? (
+                        <Badge variant="secondary" className="text-[11px]">
+                          Net {effectiveTerms}
+                        </Badge>
+                      ) : null}
+                    </div>
                   </TableCell>
                   <TableCell className="text-sm">{customer.phone || '—'}</TableCell>
                   <TableCell className="text-right">
@@ -330,7 +385,8 @@ export function CustomersPage() {
                     </div>
                   </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
             </TableBody>
           </Table>
           <div className="p-4">
@@ -375,6 +431,38 @@ export function CustomersPage() {
                 {form.formState.errors.email && (
                   <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
                 )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="cust-group">Customer Group</Label>
+                <Select
+                  value={form.watch('customerGroupId') || 'none'}
+                  onValueChange={(val) => form.setValue('customerGroupId', val)}
+                >
+                  <SelectTrigger id="cust-group">
+                    <SelectValue placeholder="None (Standard)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None (Standard)</SelectItem>
+                    {(groupsQuery.data?.data ?? []).map((grp) => (
+                      <SelectItem key={grp.id} value={grp.id}>
+                        {grp.name} ({grp.code})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="cust-terms">Credit Terms (Days, e.g. 15 or 30)</Label>
+                <Input
+                  id="cust-terms"
+                  type="number"
+                  min="0"
+                  max="365"
+                  placeholder="Inherit from group"
+                  {...form.register('creditTermsDays')}
+                />
               </div>
 
               <div className="space-y-2">

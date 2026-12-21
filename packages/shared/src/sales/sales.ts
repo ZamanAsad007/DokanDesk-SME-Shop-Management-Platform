@@ -71,6 +71,7 @@ export const createSaleSchema = z
     orderDiscountPercent: z.coerce.number().min(0).max(100).optional(),
     payments: z.array(salePaymentInputSchema).default([]),
     tenderedCashPaisa: z.coerce.number().int().nonnegative().optional(),
+    creditTermsDays: z.coerce.number().int().min(0).max(365).nullable().optional(),
     managerPin: z.string().trim().min(4).max(16).optional(),
     notes: z.string().trim().max(500).optional().nullable(),
   })

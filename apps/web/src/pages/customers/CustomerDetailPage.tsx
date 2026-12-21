@@ -179,7 +179,20 @@ export function CustomerDetailPage() {
 
       <PageHeader
         title={customer.name}
-        description={[customer.phone, customer.email, customer.address].filter(Boolean).join(' · ') || 'Customer ledger & due profile'}
+        description={
+          [
+            customer.phone,
+            customer.email,
+            customer.address,
+            customer.customer_group ? `Group: ${customer.customer_group.name}` : null,
+            (customer.credit_terms_days ?? customer.customer_group?.default_credit_terms_days ?? 0) >
+            0
+              ? `Terms: Net ${customer.credit_terms_days ?? customer.customer_group?.default_credit_terms_days}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'Customer ledger & due profile'
+        }
         actions={
           <div className="flex flex-wrap gap-2">
             <Button

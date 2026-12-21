@@ -120,6 +120,17 @@ model Tenant {
   report_exports        ReportExport[]
   notification_logs     NotificationLog[]
   reconciliation_runs   ReconciliationRun[]
+  customer_groups       CustomerGroup[]
+  price_lists           PriceList[]
+  price_list_items      PriceListItem[]
+  b2b_document_counters B2bDocumentCounter[]
+  quotations            Quotation[]
+  quotation_items       QuotationItem[]
+  sales_orders          SalesOrder[]
+  sales_order_items     SalesOrderItem[]
+  delivery_challans     DeliveryChallan[]
+  delivery_challan_items DeliveryChallanItem[]
+  delivery_challan_billings DeliveryChallanBilling[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -230,6 +241,10 @@ model Product {
   purchase_return_items  PurchaseReturnItem[]
   sale_items             SaleItem[]
   sale_return_items      SaleReturnItem[]
+  price_list_items       PriceListItem[]
+  quotation_items        QuotationItem[]
+  sales_order_items      SalesOrderItem[]
+  delivery_challan_items DeliveryChallanItem[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -254,7 +269,11 @@ model ProductVariant {
   created_at    DateTime @default(now()) @db.Timestamptz
   updated_at    DateTime @updatedAt @db.Timestamptz
 
-  sale_items    SaleItem[]
+  sale_items             SaleItem[]
+  price_list_items       PriceListItem[]
+  quotation_items        QuotationItem[]
+  sales_order_items      SalesOrderItem[]
+  delivery_challan_items DeliveryChallanItem[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -312,6 +331,10 @@ model Branch {
   money_accounts    MoneyAccount[]
   account_transactions AccountTransaction[]
   expenses          Expense[]
+  b2b_document_counters B2bDocumentCounter[]
+  quotations        Quotation[]
+  sales_orders      SalesOrder[]
+  delivery_challans DeliveryChallan[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -785,21 +808,28 @@ model Customer {
   email               String?  @db.VarChar(255)
   address             String?  @db.Text
   notes               String?  @db.Text
+  customer_group_id   String?        @db.Uuid
+  customer_group      CustomerGroup? @relation(fields: [customer_group_id], references: [id], onDelete: SetNull)
+  credit_terms_days   Int?
   credit_limit_paisa  BigInt?
-  opening_due_paisa   BigInt   @default(0)
-  current_due_paisa   BigInt   @default(0)
-  is_active           Boolean  @default(true)
-  created_by          String?  @db.Uuid
-  created_at          DateTime @default(now()) @db.Timestamptz
-  updated_at          DateTime @updatedAt @db.Timestamptz
+  opening_due_paisa   BigInt         @default(0)
+  current_due_paisa   BigInt         @default(0)
+  is_active           Boolean        @default(true)
+  created_by          String?        @db.Uuid
+  created_at          DateTime       @default(now()) @db.Timestamptz
+  updated_at          DateTime       @updatedAt @db.Timestamptz
 
   ledger_entries      CustomerLedger[]
   payments            CustomerPayment[]
   sales               Sale[]
   held_carts          HeldCart[]
+  quotations          Quotation[]
+  sales_orders        SalesOrder[]
+  delivery_challans   DeliveryChallan[]
 
   @@unique([tenant_id, phone])
   @@index([tenant_id])
+  @@index([tenant_id, customer_group_id])
   @@index([tenant_id, name])
   @@index([tenant_id, current_due_paisa])
   @@map("customers")
@@ -819,6 +849,7 @@ model CustomerLedger {
   reference_type      String?                 @db.VarChar(64)
   reference_id        String?                 @db.VarChar(128)
   parent_entry_id     String?                 @db.Uuid
+  due_date            DateTime?               @db.Timestamptz
   notes               String?                 @db.Text
   created_by          String?                 @db.Uuid
   created_at          DateTime                @default(now()) @db.Timestamptz
@@ -969,9 +1000,14 @@ model Sale {
   customer             Customer?  @relation(fields: [customer_id], references: [id], onDelete: SetNull)
   cashier_id           String     @db.Uuid
   cashier              User       @relation(fields: [cashier_id], references: [id], onDelete: Restrict)
-  shift_id             String?    @db.Uuid
-  shift                Shift?     @relation(fields: [shift_id], references: [id], onDelete: SetNull)
-  invoice_number       String     @db.VarChar(64)
+  shift_id             String?     @db.Uuid
+  shift                Shift?      @relation(fields: [shift_id], references: [id], onDelete: SetNull)
+  sales_order_id       String?     @db.Uuid
+  sales_order          SalesOrder? @relation(fields: [sales_order_id], references: [id], onDelete: SetNull)
+  is_b2b               Boolean     @default(false)
+  credit_terms_days    Int?
+  due_date             DateTime?   @db.Timestamptz
+  invoice_number       String      @db.VarChar(64)
   idempotency_key      String?    @db.VarChar(128)
   payload_hash         String?    @db.VarChar(64)
   status               SaleStatus @default(COMPLETED)
@@ -996,6 +1032,7 @@ model Sale {
   items                SaleItem[]
   payments             SalePayment[]
   returns              SaleReturn[]
+  challan_billings     DeliveryChallanBilling[]
 
   @@unique([tenant_id, branch_id, invoice_number])
   @@unique([tenant_id, idempotency_key])
@@ -1364,4 +1401,332 @@ model ReconciliationRun {
 
   @@index([tenant_id, started_at])
   @@map("reconciliation_runs")
+}
+
+// ================= WHOLESALE & B2B DOCUMENTS (PHASE 23) =================
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  CONVERTED
+  EXPIRED
+  CANCELLED
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  CONFIRMED
+  PARTIALLY_DELIVERED
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryChallanStatus {
+  DISPATCHED
+  PARTIALLY_INVOICED
+  INVOICED
+  CANCELLED
+}
+
+enum B2bDocumentType {
+  QUOTATION
+  SALES_ORDER
+  DELIVERY_CHALLAN
+}
+
+model CustomerGroup {
+  id                        String   @id @default(uuid()) @db.Uuid
+  tenant_id                 String   @db.Uuid
+  tenant                    Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  name                      String   @db.VarChar(64)
+  code                      String   @db.VarChar(32)
+  description               String?  @db.Text
+  default_credit_terms_days Int      @default(0)
+  is_default                Boolean  @default(false)
+  is_active                 Boolean  @default(true)
+  created_at                DateTime @default(now()) @db.Timestamptz
+  updated_at                DateTime @updatedAt @db.Timestamptz
+
+  customers                 Customer[]
+  price_lists               PriceList[]
+
+  @@unique([tenant_id, code])
+  @@unique([tenant_id, name])
+  @@index([tenant_id])
+  @@map("customer_groups")
+}
+
+model PriceList {
+  id                String         @id @default(uuid()) @db.Uuid
+  tenant_id         String         @db.Uuid
+  tenant            Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  customer_group_id String?        @db.Uuid
+  customer_group    CustomerGroup? @relation(fields: [customer_group_id], references: [id], onDelete: SetNull)
+  name              String         @db.VarChar(128)
+  description       String?        @db.Text
+  priority          Int            @default(0)
+  valid_from        DateTime?      @db.Timestamptz
+  valid_to          DateTime?      @db.Timestamptz
+  is_active         Boolean        @default(true)
+  created_by        String?        @db.Uuid
+  created_at        DateTime       @default(now()) @db.Timestamptz
+  updated_at        DateTime       @updatedAt @db.Timestamptz
+
+  items             PriceListItem[]
+
+  @@unique([tenant_id, name])
+  @@index([tenant_id, customer_group_id, is_active])
+  @@map("price_lists")
+}
+
+model PriceListItem {
+  id               String          @id @default(uuid()) @db.Uuid
+  tenant_id        String          @db.Uuid
+  tenant           Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  price_list_id    String          @db.Uuid
+  price_list       PriceList       @relation(fields: [price_list_id], references: [id], onDelete: Cascade)
+  product_id       String          @db.Uuid
+  product          Product         @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  variant_id       String?         @db.Uuid
+  variant          ProductVariant? @relation(fields: [variant_id], references: [id], onDelete: Cascade)
+  min_qty          Decimal         @default(1) @db.Decimal(14, 3)
+  unit_price_paisa BigInt
+  created_at       DateTime        @default(now()) @db.Timestamptz
+  updated_at       DateTime        @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, price_list_id, product_id])
+  @@index([price_list_id, product_id, variant_id, min_qty])
+  @@map("price_list_items")
+}
+
+model B2bDocumentCounter {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenant_id   String          @db.Uuid
+  tenant      Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id   String          @db.Uuid
+  branch      Branch          @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  doc_type    B2bDocumentType
+  last_number Int             @default(0)
+  updated_at  DateTime        @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, branch_id, doc_type])
+  @@index([tenant_id])
+  @@map("b2b_document_counters")
+}
+
+model Quotation {
+  id                   String          @id @default(uuid()) @db.Uuid
+  tenant_id            String          @db.Uuid
+  tenant               Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id            String          @db.Uuid
+  branch               Branch          @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  customer_id          String          @db.Uuid
+  customer             Customer        @relation(fields: [customer_id], references: [id], onDelete: Restrict)
+  quote_number         String          @db.VarChar(64)
+  status               QuotationStatus @default(DRAFT)
+  public_token         String?         @unique @db.VarChar(128)
+  sent_at              DateTime?       @db.Timestamptz
+  valid_until          DateTime?       @db.Timestamptz
+  credit_terms_days    Int?
+  subtotal_paisa       BigInt
+  line_discount_paisa  BigInt          @default(0)
+  order_discount_paisa BigInt          @default(0)
+  discount_paisa       BigInt          @default(0)
+  vat_paisa            BigInt          @default(0)
+  total_paisa          BigInt
+  notes                String?         @db.Text
+  terms_and_conditions String?         @db.Text
+  converted_order_id   String?         @db.Uuid
+  created_by           String          @db.Uuid
+  created_at           DateTime        @default(now()) @db.Timestamptz
+  updated_at           DateTime        @updatedAt @db.Timestamptz
+
+  items                QuotationItem[]
+  sales_order          SalesOrder?
+
+  @@unique([tenant_id, quote_number])
+  @@index([tenant_id])
+  @@index([tenant_id, branch_id, created_at])
+  @@index([tenant_id, customer_id])
+  @@index([tenant_id, status])
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id               String          @id @default(uuid()) @db.Uuid
+  tenant_id        String          @db.Uuid
+  tenant           Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  quotation_id     String          @db.Uuid
+  quotation        Quotation       @relation(fields: [quotation_id], references: [id], onDelete: Cascade)
+  product_id       String          @db.Uuid
+  product          Product         @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  variant_id       String?         @db.Uuid
+  variant          ProductVariant? @relation(fields: [variant_id], references: [id], onDelete: SetNull)
+  product_name     String          @db.VarChar(191)
+  sku              String          @db.VarChar(64)
+  quantity         Decimal         @db.Decimal(14, 3)
+  unit_price_paisa BigInt
+  gross_paisa      BigInt
+  discount_paisa   BigInt          @default(0)
+  vat_rate_percent Decimal         @default(0.00) @db.Decimal(5, 2)
+  vat_paisa        BigInt          @default(0)
+  total_paisa      BigInt
+  created_at       DateTime        @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([quotation_id])
+  @@map("quotation_items")
+}
+
+model SalesOrder {
+  id                     String           @id @default(uuid()) @db.Uuid
+  tenant_id              String           @db.Uuid
+  tenant                 Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id              String           @db.Uuid
+  branch                 Branch           @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  customer_id            String           @db.Uuid
+  customer               Customer         @relation(fields: [customer_id], references: [id], onDelete: Restrict)
+  quotation_id           String?          @unique @db.Uuid
+  quotation              Quotation?       @relation(fields: [quotation_id], references: [id], onDelete: SetNull)
+  order_number           String           @db.VarChar(64)
+  status                 SalesOrderStatus @default(CONFIRMED)
+  expected_delivery_date DateTime?        @db.Timestamptz
+  credit_terms_days      Int?
+  subtotal_paisa         BigInt
+  line_discount_paisa    BigInt           @default(0)
+  order_discount_paisa   BigInt           @default(0)
+  discount_paisa         BigInt           @default(0)
+  vat_paisa              BigInt           @default(0)
+  total_paisa            BigInt
+  notes                  String?          @db.Text
+  confirmed_at           DateTime?        @db.Timestamptz
+  cancelled_at           DateTime?        @db.Timestamptz
+  cancelled_by           String?          @db.Uuid
+  cancel_reason          String?          @db.VarChar(255)
+  created_by             String           @db.Uuid
+  created_at             DateTime         @default(now()) @db.Timestamptz
+  updated_at             DateTime         @updatedAt @db.Timestamptz
+
+  items                  SalesOrderItem[]
+  challans               DeliveryChallan[]
+  sales                  Sale[]
+
+  @@unique([tenant_id, order_number])
+  @@index([tenant_id])
+  @@index([tenant_id, branch_id, created_at])
+  @@index([tenant_id, customer_id])
+  @@index([tenant_id, status])
+  @@map("sales_orders")
+}
+
+model SalesOrderItem {
+  id                 String          @id @default(uuid()) @db.Uuid
+  tenant_id          String          @db.Uuid
+  tenant             Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  sales_order_id     String          @db.Uuid
+  sales_order        SalesOrder      @relation(fields: [sales_order_id], references: [id], onDelete: Cascade)
+  product_id         String          @db.Uuid
+  product            Product         @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  variant_id         String?         @db.Uuid
+  variant            ProductVariant? @relation(fields: [variant_id], references: [id], onDelete: SetNull)
+  product_name       String          @db.VarChar(191)
+  sku                String          @db.VarChar(64)
+  ordered_quantity   Decimal         @db.Decimal(14, 3)
+  reserved_quantity  Decimal         @default(0) @db.Decimal(14, 3)
+  delivered_quantity Decimal         @default(0) @db.Decimal(14, 3)
+  invoiced_quantity  Decimal         @default(0) @db.Decimal(14, 3)
+  unit_price_paisa   BigInt
+  unit_cost_paisa    BigInt
+  gross_paisa        BigInt
+  discount_paisa     BigInt          @default(0)
+  vat_rate_percent   Decimal         @default(0.00) @db.Decimal(5, 2)
+  vat_paisa          BigInt          @default(0)
+  total_paisa        BigInt
+  created_at         DateTime        @default(now()) @db.Timestamptz
+
+  challan_items      DeliveryChallanItem[]
+
+  @@index([tenant_id])
+  @@index([sales_order_id])
+  @@index([product_id])
+  @@map("sales_order_items")
+}
+
+model DeliveryChallan {
+  id               String                @id @default(uuid()) @db.Uuid
+  tenant_id        String                @db.Uuid
+  tenant           Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id        String                @db.Uuid
+  branch           Branch                @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  customer_id      String                @db.Uuid
+  customer         Customer              @relation(fields: [customer_id], references: [id], onDelete: Restrict)
+  sales_order_id   String                @db.Uuid
+  sales_order      SalesOrder            @relation(fields: [sales_order_id], references: [id], onDelete: Restrict)
+  challan_number   String                @db.VarChar(64)
+  status           DeliveryChallanStatus @default(DISPATCHED)
+  dispatched_at    DateTime              @default(now()) @db.Timestamptz
+  delivery_address String?               @db.Text
+  driver_name      String?               @db.VarChar(128)
+  vehicle_number   String?               @db.VarChar(64)
+  notes            String?               @db.Text
+  created_by       String                @db.Uuid
+  created_at       DateTime              @default(now()) @db.Timestamptz
+  updated_at       DateTime              @updatedAt @db.Timestamptz
+
+  items            DeliveryChallanItem[]
+  billings         DeliveryChallanBilling[]
+
+  @@unique([tenant_id, challan_number])
+  @@index([tenant_id])
+  @@index([tenant_id, sales_order_id])
+  @@index([tenant_id, customer_id])
+  @@index([tenant_id, status])
+  @@map("delivery_challans")
+}
+
+model DeliveryChallanItem {
+  id                  String          @id @default(uuid()) @db.Uuid
+  tenant_id           String          @db.Uuid
+  tenant              Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  delivery_challan_id String          @db.Uuid
+  delivery_challan    DeliveryChallan @relation(fields: [delivery_challan_id], references: [id], onDelete: Cascade)
+  sales_order_item_id String          @db.Uuid
+  sales_order_item    SalesOrderItem  @relation(fields: [sales_order_item_id], references: [id], onDelete: Restrict)
+  product_id          String          @db.Uuid
+  product             Product         @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  variant_id          String?         @db.Uuid
+  variant             ProductVariant? @relation(fields: [variant_id], references: [id], onDelete: SetNull)
+  product_name        String          @db.VarChar(191)
+  sku                 String          @db.VarChar(64)
+  quantity            Decimal         @db.Decimal(14, 3)
+  invoiced_quantity   Decimal         @default(0) @db.Decimal(14, 3)
+  created_at          DateTime        @default(now()) @db.Timestamptz
+
+  billings            DeliveryChallanBilling[]
+
+  @@index([tenant_id])
+  @@index([delivery_challan_id])
+  @@index([sales_order_item_id])
+  @@map("delivery_challan_items")
+}
+
+model DeliveryChallanBilling {
+  id                       String              @id @default(uuid()) @db.Uuid
+  tenant_id                String              @db.Uuid
+  tenant                   Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  sale_id                  String              @db.Uuid
+  sale                     Sale                @relation(fields: [sale_id], references: [id], onDelete: Cascade)
+  delivery_challan_id      String              @db.Uuid
+  delivery_challan         DeliveryChallan     @relation(fields: [delivery_challan_id], references: [id], onDelete: Restrict)
+  delivery_challan_item_id String              @db.Uuid
+  delivery_challan_item    DeliveryChallanItem @relation(fields: [delivery_challan_item_id], references: [id], onDelete: Restrict)
+  quantity                 Decimal             @db.Decimal(14, 3)
+  created_at               DateTime            @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([sale_id])
+  @@index([delivery_challan_id])
+  @@index([delivery_challan_item_id])
+  @@map("delivery_challan_billings")
 }
