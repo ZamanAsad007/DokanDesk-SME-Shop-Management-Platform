@@ -46,6 +46,7 @@ export interface AppendCustomerLedgerParams {
   referenceType?: string | null;
   referenceId?: string | null;
   parentEntryId?: string | null;
+  dueDate?: Date | null;
   notes?: string | null;
   userId?: string | null;
 }
@@ -108,6 +109,10 @@ export class CustomersService implements OnModuleInit {
         ? BigInt(dto.creditLimitPaisa)
         : null;
 
+    if (dto.customerGroupId) {
+      await this.assertCustomerGroupInTenant(tenantId, dto.customerGroupId);
+    }
+
     return await this.prisma.$transaction(async (tx) => {
       const customer = await tx.customer.create({
         data: {
@@ -117,10 +122,17 @@ export class CustomersService implements OnModuleInit {
           email: dto.email?.trim() || null,
           address: dto.address?.trim() || null,
           notes: dto.notes?.trim() || null,
+          customer_group_id: dto.customerGroupId ?? null,
+          credit_terms_days: dto.creditTermsDays ?? null,
           credit_limit_paisa: creditLimitPaisa,
           opening_due_paisa: openingDuePaisa,
           current_due_paisa: openingDuePaisa,
           created_by: userId,
+        },
+        include: {
+          customer_group: {
+            select: { id: true, name: true, code: true, default_credit_terms_days: true },
+          },
         },
       });
 
@@ -165,6 +177,7 @@ export class CustomersService implements OnModuleInit {
     const where: Prisma.CustomerWhereInput = {
       tenant_id: tenantId,
       ...(query.isActive !== undefined ? { is_active: query.isActive } : {}),
+      ...(query.customerGroupId ? { customer_group_id: query.customerGroupId } : {}),
       ...(query.hasDue !== undefined
         ? { current_due_paisa: query.hasDue ? { gt: 0n } : { lte: 0n } }
         : {}),
@@ -183,6 +196,11 @@ export class CustomersService implements OnModuleInit {
       this.prisma.customer.count({ where }),
       this.prisma.customer.findMany({
         where,
+        include: {
+          customer_group: {
+            select: { id: true, name: true, code: true, default_credit_terms_days: true },
+          },
+        },
         orderBy: { name: 'asc' },
         skip: (query.page - 1) * query.limit,
         take: query.limit,
@@ -203,6 +221,11 @@ export class CustomersService implements OnModuleInit {
   async getCustomerById(tenantId: string, customerId: string) {
     const customer = await this.prisma.customer.findFirst({
       where: { id: customerId, tenant_id: tenantId },
+      include: {
+        customer_group: {
+          select: { id: true, name: true, code: true, default_credit_terms_days: true },
+        },
+      },
     });
 
     if (!customer) {
@@ -242,6 +265,10 @@ export class CustomersService implements OnModuleInit {
       }
     }
 
+    if (dto.customerGroupId) {
+      await this.assertCustomerGroupInTenant(tenantId, dto.customerGroupId);
+    }
+
     const updated = await this.prisma.customer.update({
       where: { id: customerId },
       data: {
@@ -250,6 +277,8 @@ export class CustomersService implements OnModuleInit {
         ...(dto.email !== undefined ? { email: dto.email?.trim() || null } : {}),
         ...(dto.address !== undefined ? { address: dto.address?.trim() || null } : {}),
         ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+        ...(dto.customerGroupId !== undefined ? { customer_group_id: dto.customerGroupId } : {}),
+        ...(dto.creditTermsDays !== undefined ? { credit_terms_days: dto.creditTermsDays } : {}),
         ...(dto.creditLimitPaisa !== undefined
           ? {
               credit_limit_paisa:
@@ -257,6 +286,11 @@ export class CustomersService implements OnModuleInit {
             }
           : {}),
         ...(dto.isActive !== undefined ? { is_active: dto.isActive } : {}),
+      },
+      include: {
+        customer_group: {
+          select: { id: true, name: true, code: true, default_credit_terms_days: true },
+        },
       },
     });
 
@@ -406,6 +440,7 @@ export class CustomersService implements OnModuleInit {
         reference_type: params.referenceType ?? null,
         reference_id: params.referenceId ?? null,
         parent_entry_id: params.parentEntryId ?? null,
+        due_date: params.dueDate ?? null,
         notes: params.notes ?? null,
         created_by: params.userId ?? null,
       },
@@ -721,6 +756,7 @@ export class CustomersService implements OnModuleInit {
       select: {
         amount_paisa: true,
         created_at: true,
+        due_date: true,
       },
       orderBy: { created_at: 'asc' },
     });
@@ -729,6 +765,7 @@ export class CustomersService implements OnModuleInit {
       entries.map((e) => ({
         amountPaisa: Number(e.amount_paisa),
         createdAt: e.created_at,
+        dueDate: e.due_date,
       })),
       asOfDate,
     );
@@ -740,6 +777,9 @@ export class CustomersService implements OnModuleInit {
         phone: customer.phone,
         credit_limit_paisa: customer.credit_limit_paisa,
         current_due_paisa: customer.current_due_paisa,
+        credit_terms_days:
+          customer.credit_terms_days ?? customer.customer_group?.default_credit_terms_days ?? 0,
+        customer_group: customer.customer_group ?? null,
       },
       asOfDate: asOfDate.toISOString(),
       aging,
@@ -762,6 +802,10 @@ export class CustomersService implements OnModuleInit {
         phone: true,
         credit_limit_paisa: true,
         current_due_paisa: true,
+        credit_terms_days: true,
+        customer_group: {
+          select: { id: true, name: true, code: true, default_credit_terms_days: true },
+        },
       },
       orderBy: { current_due_paisa: 'desc' },
     });
@@ -774,6 +818,8 @@ export class CustomersService implements OnModuleInit {
         totalDays0To30Paisa: 0,
         totalDays31To60Paisa: 0,
         totalDays61PlusPaisa: 0,
+        totalNotDueYetPaisa: 0,
+        totalOverduePaisa: 0,
         totalAdvanceCreditPaisa: 0,
         customers: [],
       };
@@ -789,14 +835,22 @@ export class CustomersService implements OnModuleInit {
         customer_id: true,
         amount_paisa: true,
         created_at: true,
+        due_date: true,
       },
       orderBy: { created_at: 'asc' },
     });
 
-    const entriesByCustomer = new Map<string, Array<{ amountPaisa: number; createdAt: Date }>>();
+    const entriesByCustomer = new Map<
+      string,
+      Array<{ amountPaisa: number; createdAt: Date; dueDate?: Date | null }>
+    >();
     for (const row of ledgerEntries) {
       const list = entriesByCustomer.get(row.customer_id) ?? [];
-      list.push({ amountPaisa: Number(row.amount_paisa), createdAt: row.created_at });
+      list.push({
+        amountPaisa: Number(row.amount_paisa),
+        createdAt: row.created_at,
+        dueDate: row.due_date,
+      });
       entriesByCustomer.set(row.customer_id, list);
     }
 
@@ -804,6 +858,8 @@ export class CustomersService implements OnModuleInit {
     let totalDays0To30Paisa = 0;
     let totalDays31To60Paisa = 0;
     let totalDays61PlusPaisa = 0;
+    let totalNotDueYetPaisa = 0;
+    let totalOverduePaisa = 0;
     let totalAdvanceCreditPaisa = 0;
 
     const customerBreakdown = customers.map((customer) => {
@@ -812,12 +868,17 @@ export class CustomersService implements OnModuleInit {
       totalDays0To30Paisa += aging.days0To30Paisa;
       totalDays31To60Paisa += aging.days31To60Paisa;
       totalDays61PlusPaisa += aging.days61PlusPaisa;
+      totalNotDueYetPaisa += aging.notDueYetPaisa;
+      totalOverduePaisa += aging.overduePaisa;
       totalAdvanceCreditPaisa += aging.advanceCreditPaisa;
 
       return {
         customerId: customer.id,
         name: customer.name,
         phone: customer.phone,
+        customerGroup: customer.customer_group ?? null,
+        creditTermsDays:
+          customer.credit_terms_days ?? customer.customer_group?.default_credit_terms_days ?? 0,
         creditLimitPaisa:
           customer.credit_limit_paisa !== null ? Number(customer.credit_limit_paisa) : null,
         currentDuePaisa: Number(customer.current_due_paisa),
@@ -832,6 +893,8 @@ export class CustomersService implements OnModuleInit {
       totalDays0To30Paisa,
       totalDays31To60Paisa,
       totalDays61PlusPaisa,
+      totalNotDueYetPaisa,
+      totalOverduePaisa,
       totalAdvanceCreditPaisa,
       customers: customerBreakdown,
     };
@@ -922,7 +985,7 @@ export class CustomersService implements OnModuleInit {
         customer_id: customerId,
         created_at: { lte: asOfDate },
       },
-      select: { amount_paisa: true, created_at: true },
+      select: { amount_paisa: true, created_at: true, due_date: true },
       orderBy: { created_at: 'asc' },
     });
 
@@ -930,6 +993,7 @@ export class CustomersService implements OnModuleInit {
       allEntriesUpToAsOf.map((e) => ({
         amountPaisa: Number(e.amount_paisa),
         createdAt: e.created_at,
+        dueDate: e.due_date,
       })),
       asOfDate,
     );
@@ -992,6 +1056,20 @@ export class CustomersService implements OnModuleInit {
       throw new NotFoundException({
         code: ApiErrorCode.NOT_FOUND,
         message: 'Branch not found for this tenant',
+      });
+    }
+  }
+
+  private async assertCustomerGroupInTenant(tenantId: string, customerGroupId: string) {
+    const group = await this.prisma.customerGroup.findFirst({
+      where: { id: customerGroupId, tenant_id: tenantId },
+      select: { id: true },
+    });
+
+    if (!group) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Customer group not found for this tenant',
       });
     }
   }

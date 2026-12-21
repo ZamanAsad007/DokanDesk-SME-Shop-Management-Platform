@@ -29,10 +29,13 @@ import {
   ApiErrorCode,
   Permission,
   Role,
+  calculateCreditTermsDueDate,
   calculateSaleTotals,
   formatBranchInvoiceNumber,
   hasPermission,
+  resolveTieredUnitPrice,
   validateSalePaymentSum,
+  type TieredPriceListInput,
 } from '@dokandesk/shared';
 import type {
   CloseShiftDto,
@@ -144,12 +147,38 @@ export class SalesService {
           tenant.require_open_shift,
         );
 
-        // 4. Load & validate products/variants and compute server-side pricing
+        // 3.5 Load customer (if provided) for group pricing & credit terms
+        let resolvedCustomer: {
+          id: string;
+          customer_group_id: string | null;
+          credit_terms_days: number | null;
+          customer_group: { default_credit_terms_days: number } | null;
+        } | null = null;
+        if (dto.customerId) {
+          resolvedCustomer = await tx.customer.findFirst({
+            where: { id: dto.customerId, tenant_id: tenantId, is_active: true },
+            select: {
+              id: true,
+              customer_group_id: true,
+              credit_terms_days: true,
+              customer_group: { select: { default_credit_terms_days: true } },
+            },
+          });
+          if (!resolvedCustomer) {
+            throw new NotFoundException({
+              code: ApiErrorCode.NOT_FOUND,
+              message: 'Active customer not found for this tenant',
+            });
+          }
+        }
+
+        // 4. Load & validate products/variants and compute server-side pricing (with customer group tiers)
         const pricedLines = await this.loadAndPriceItems(
           tx,
           tenantId,
           Number(tenant.vat_rate_percent),
           dto.items,
+          resolvedCustomer?.customer_group_id ?? null,
         );
 
         const totals = calculateSaleTotals({
@@ -203,18 +232,16 @@ export class SalesService {
           });
         }
 
-        if (dto.customerId) {
-          const customer = await tx.customer.findFirst({
-            where: { id: dto.customerId, tenant_id: tenantId, is_active: true },
-            select: { id: true },
-          });
-          if (!customer) {
-            throw new NotFoundException({
-              code: ApiErrorCode.NOT_FOUND,
-              message: 'Active customer not found for this tenant',
-            });
-          }
-        }
+        const effectiveCreditTermsDays =
+          dto.creditTermsDays ??
+          resolvedCustomer?.credit_terms_days ??
+          resolvedCustomer?.customer_group?.default_credit_terms_days ??
+          0;
+        const saleNow = new Date();
+        const dueDate =
+          effectiveCreditTermsDays > 0
+            ? calculateCreditTermsDueDate(saleNow, effectiveCreditTermsDays)
+            : null;
 
         const cashTotalPaisa = dto.payments
           .filter((p) => p.method === SalePaymentMethod.CASH)
@@ -256,6 +283,8 @@ export class SalesService {
             customer_id: dto.customerId ?? null,
             cashier_id: user.sub,
             shift_id: activeShiftId,
+            credit_terms_days: effectiveCreditTermsDays > 0 ? effectiveCreditTermsDays : null,
+            due_date: dueDate,
             invoice_number: invoiceNumber,
             idempotency_key: idempotencyKey,
             payload_hash: payloadHash,
@@ -350,6 +379,7 @@ export class SalesService {
             amountPaisa: paymentCheck.duePaisa,
             referenceType: 'SALE',
             referenceId: sale.id,
+            dueDate,
             notes: `Credit sale invoice ${invoiceNumber}`,
             userId: user.sub,
           });
@@ -879,6 +909,14 @@ export class SalesService {
         });
       }
 
+      if (sale.is_b2b) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message:
+            'Cannot void a B2B invoice billed from delivery challans; process a sales return instead',
+        });
+      }
+
       // Verify Manager PIN against active OWNER / MANAGER users in this tenant
       const approver = await this.verifyManagerPin(tx, tenantId, dto.managerPin);
 
@@ -1264,6 +1302,7 @@ export class SalesService {
     tenantId: string,
     tenantVatPercent: number,
     items: CreateSaleDto['items'],
+    customerGroupId: string | null = null,
   ) {
     const productIds = [...new Set(items.map((i) => i.productId))];
     const products = await tx.product.findMany({
@@ -1319,6 +1358,47 @@ export class SalesService {
       }
     }
 
+    // Load active price lists containing any of the requested products
+    const activePriceListsRaw = await tx.priceList.findMany({
+      where: {
+        tenant_id: tenantId,
+        is_active: true,
+        ...(customerGroupId
+          ? { OR: [{ customer_group_id: customerGroupId }, { customer_group_id: null }] }
+          : { customer_group_id: null }),
+        items: { some: { product_id: { in: productIds } } },
+      },
+      include: {
+        items: {
+          where: { product_id: { in: productIds } },
+          select: {
+            product_id: true,
+            variant_id: true,
+            min_qty: true,
+            unit_price_paisa: true,
+          },
+        },
+      },
+    });
+
+    const priceLists: TieredPriceListInput[] = activePriceListsRaw.map((pl) => ({
+      id: pl.id,
+      name: pl.name,
+      customerGroupId: pl.customer_group_id,
+      priority: pl.priority,
+      isActive: pl.is_active,
+      validFrom: pl.valid_from,
+      validTo: pl.valid_to,
+      items: pl.items.map((pi) => ({
+        productId: pi.product_id,
+        variantId: pi.variant_id,
+        minQty: Number(pi.min_qty),
+        unitPricePaisa: Number(pi.unit_price_paisa),
+      })),
+    }));
+
+    const now = new Date();
+
     return items.map((item) => {
       const product = productMap.get(item.productId)!;
       let variant = null;
@@ -1332,7 +1412,18 @@ export class SalesService {
         }
       }
 
-      const unitPricePaisa = Number(variant?.selling_price ?? product.selling_price);
+      const baseUnitPricePaisa = Number(variant?.selling_price ?? product.selling_price);
+      const resolvedPrice = resolveTieredUnitPrice({
+        baseUnitPricePaisa,
+        productId: product.id,
+        variantId: variant?.id ?? null,
+        quantity: item.quantity,
+        customerGroupId,
+        priceLists,
+        asOf: now,
+      });
+
+      const unitPricePaisa = resolvedPrice.unitPricePaisa;
       const unitCostPaisa = Number(variant?.cost_price ?? product.cost_price);
       const productVat = Number(product.vat_rate_percent);
       const vatRatePercent = productVat > 0 ? productVat : tenantVatPercent;
@@ -1382,9 +1473,9 @@ export class SalesService {
     }
 
     const lockedRows = await tx.$queryRaw<
-      Array<{ id: string; product_id: string; current_quantity: string }>
+      Array<{ id: string; product_id: string; current_quantity: string; reserved_quantity: string }>
     >`
-      SELECT id, product_id, current_quantity
+      SELECT id, product_id, current_quantity, reserved_quantity
       FROM stock_levels
       WHERE tenant_id = ${tenantId}::uuid
         AND branch_id = ${branchId}::uuid
@@ -1394,17 +1485,30 @@ export class SalesService {
     `;
 
     const levelByProduct = new Map(
-      lockedRows.map((r) => [r.product_id, Number(r.current_quantity)]),
+      lockedRows.map((r) => [
+        r.product_id,
+        {
+          current: Number(r.current_quantity),
+          reserved: Number(r.reserved_quantity),
+          available: Number(r.current_quantity) - Number(r.reserved_quantity),
+        },
+      ]),
     );
 
     for (const productId of sortedProductIds) {
-      const available = levelByProduct.get(productId) ?? 0;
+      const level = levelByProduct.get(productId) ?? { current: 0, reserved: 0, available: 0 };
       const requested = qtyByProduct.get(productId)!.qty;
-      if (!allowNegativeStock && available - requested < 0) {
+      if (!allowNegativeStock && level.available - requested < 0) {
         throw new BadRequestException({
           code: ApiErrorCode.NEGATIVE_STOCK_NOT_ALLOWED,
-          message: `Insufficient stock for product ${productId}. Available: ${available}, Requested: ${requested}`,
-          details: { productId, available, requested },
+          message: `Insufficient unreserved stock for product ${productId}. Available: ${level.available} (On hand: ${level.current}, Reserved: ${level.reserved}), Requested: ${requested}`,
+          details: {
+            productId,
+            available: level.available,
+            onHand: level.current,
+            reserved: level.reserved,
+            requested,
+          },
         });
       }
     }

@@ -594,14 +594,66 @@ export async function runDemoSeed(prisma: PrismaClient): Promise<{
     });
   }
 
-  // 4. Fake Customers
+  // 4. Customer Groups, Price Lists & Fake Customers
+  const retailGroup = await prisma.customerGroup.create({
+    data: {
+      tenant_id: tenant.id,
+      name: 'Retail',
+      code: 'RETAIL',
+      default_credit_terms_days: 0,
+      is_default: true,
+    },
+  });
+  const wholesaleGroup = await prisma.customerGroup.create({
+    data: {
+      tenant_id: tenant.id,
+      name: 'Wholesale',
+      code: 'WHOLESALE',
+      default_credit_terms_days: 15,
+    },
+  });
+  const dealerGroup = await prisma.customerGroup.create({
+    data: {
+      tenant_id: tenant.id,
+      name: 'Dealer',
+      code: 'DEALER',
+      default_credit_terms_days: 30,
+    },
+  });
+
+  await prisma.priceList.create({
+    data: {
+      tenant_id: tenant.id,
+      customer_group_id: wholesaleGroup.id,
+      name: 'Wholesale Tiered Pricing',
+      priority: 10,
+      created_by: owner.id,
+      items: {
+        create: products.slice(0, 4).flatMap((p) => [
+          {
+            tenant_id: tenant.id,
+            product_id: p.record.id,
+            min_qty: new Prisma.Decimal(5),
+            unit_price_paisa: BigInt(Math.round(p.sell * 0.94)),
+          },
+          {
+            tenant_id: tenant.id,
+            product_id: p.record.id,
+            min_qty: new Prisma.Decimal(20),
+            unit_price_paisa: BigInt(Math.round(p.sell * 0.88)),
+          },
+        ]),
+      },
+    },
+  });
+
   const customerSpecs = [
-    { name: 'Demo Customer One', phone: '+8801800000101', limit: 500_000, address: 'Dhanmondi 15' },
-    { name: 'Demo Customer Two', phone: '+8801800000102', limit: 350_000, address: 'Kalabagan' },
-    { name: 'Demo Customer Three', phone: '+8801800000103', limit: 800_000, address: 'Green Road' },
-    { name: 'Demo Customer Four', phone: '+8801800000104', limit: 250_000, address: 'Uttara Sec 7' },
-    { name: 'Demo Customer Five', phone: '+8801800000105', limit: null, address: 'Mirpur 10' },
-    { name: 'Demo Customer Six', phone: '+8801800000106', limit: 400_000, address: 'Banani' },
+    { name: 'Demo Customer One', phone: '+8801800000101', limit: 500_000, address: 'Dhanmondi 15', groupId: retailGroup.id, terms: 0 },
+    { name: 'Demo Customer Two', phone: '+8801800000102', limit: 350_000, address: 'Kalabagan', groupId: wholesaleGroup.id, terms: 15 },
+    { name: 'Demo Customer Three', phone: '+8801800000103', limit: 800_000, address: 'Green Road', groupId: dealerGroup.id, terms: 30 },
+    { name: 'Demo Customer Four', phone: '+8801800000104', limit: 250_000, address: 'Uttara Sec 7', groupId: retailGroup.id, terms: 0 },
+    { name: 'Demo Customer Five', phone: '+8801800000105', limit: null, address: 'Mirpur 10', groupId: wholesaleGroup.id, terms: 15 },
+    { name: 'Demo Customer Six', phone: '+8801800000106', limit: 400_000, address: 'Banani', groupId: dealerGroup.id, terms: 30 },
   ];
 
   const customers = [];
@@ -613,6 +665,8 @@ export async function runDemoSeed(prisma: PrismaClient): Promise<{
         name: spec.name,
         phone: spec.phone,
         address: spec.address,
+        customer_group_id: spec.groupId,
+        credit_terms_days: spec.terms,
         credit_limit_paisa: spec.limit !== null ? BigInt(spec.limit) : null,
         created_by: owner.id,
       },

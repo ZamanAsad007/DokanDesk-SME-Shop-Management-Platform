@@ -46,6 +46,11 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     expenseId: '',
     attachmentId: '',
     exportId: '',
+    customerGroupId: '',
+    priceListId: '',
+    quotationId: '',
+    salesOrderId: '',
+    challanId: '',
   };
 
   beforeAll(async () => {
@@ -262,6 +267,51 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       });
     expect(expJobRes.status).toBe(202);
     alphaIds.exportId = expJobRes.body.data.id;
+
+    // Seed B2B resources for Alpha
+    const grpRes = await request(server)
+      .post('/api/v1/b2b/customer-groups')
+      .set(harness.alpha.authHeaders)
+      .send({ name: 'Alpha Wholesale', code: 'ALPHA_WH', defaultCreditTermsDays: 15 });
+    expect(grpRes.status).toBe(201);
+    alphaIds.customerGroupId = grpRes.body.data.id;
+
+    const plRes = await request(server)
+      .post('/api/v1/b2b/price-lists')
+      .set(harness.alpha.authHeaders)
+      .send({
+        name: 'Alpha Secret Price List',
+        customerGroupId: alphaIds.customerGroupId,
+        items: [{ productId: alphaIds.productId, minQty: 5, unitPricePaisa: 7500 }],
+      });
+    expect(plRes.status).toBe(201);
+    alphaIds.priceListId = plRes.body.data.id;
+
+    const qtRes = await request(server)
+      .post('/api/v1/b2b/quotations')
+      .set(harness.alpha.authHeaders)
+      .send({
+        branchId: harness.alpha.branchId,
+        customerId: alphaIds.customerId,
+        items: [{ productId: alphaIds.productId, quantity: 3 }],
+      });
+    expect(qtRes.status).toBe(201);
+    alphaIds.quotationId = qtRes.body.data.id;
+
+    const soRes = await request(server)
+      .post(`/api/v1/b2b/quotations/${alphaIds.quotationId}/convert`)
+      .set(harness.alpha.authHeaders)
+      .send({});
+    expect(soRes.status).toBe(201);
+    alphaIds.salesOrderId = soRes.body.data.id;
+    const soItemId = soRes.body.data.items[0].id as string;
+
+    const dcRes = await request(server)
+      .post(`/api/v1/b2b/orders/${alphaIds.salesOrderId}/challans`)
+      .set(harness.alpha.authHeaders)
+      .send({ items: [{ salesOrderItemId: soItemId, quantity: 2 }] });
+    expect(dcRes.status).toBe(201);
+    alphaIds.challanId = dcRes.body.data.id;
   });
 
   afterAll(async () => {
@@ -376,6 +426,14 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/accounts/expenses/${alphaIds.expenseId}/attachments/${alphaIds.attachmentId}/download`,
       `/api/v1/reports/exports/${alphaIds.exportId}`,
       `/api/v1/reports/exports/${alphaIds.exportId}/download`,
+      `/api/v1/b2b/customer-groups/${alphaIds.customerGroupId}`,
+      `/api/v1/b2b/price-lists/${alphaIds.priceListId}`,
+      `/api/v1/b2b/quotations/${alphaIds.quotationId}`,
+      `/api/v1/b2b/quotations/${alphaIds.quotationId}/pdf`,
+      `/api/v1/b2b/orders/${alphaIds.salesOrderId}`,
+      `/api/v1/b2b/orders/${alphaIds.salesOrderId}/pdf`,
+      `/api/v1/b2b/challans/${alphaIds.challanId}`,
+      `/api/v1/b2b/challans/${alphaIds.challanId}/pdf`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
