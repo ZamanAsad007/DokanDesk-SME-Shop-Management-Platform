@@ -204,5 +204,26 @@ describe('Customer Schemas & Pure Domain Helpers', () => {
       expect(aging.advanceCreditPaisa).toBe(5000);
       expect(aging.netBalancePaisa).toBe(-5000);
     });
+
+    it('tracks credit terms dueDate (Net 15 / Net 30) into notDueYetPaisa and overdue buckets', () => {
+      const asOf = new Date('2026-11-29T12:00:00Z');
+      const daysOffset = (d: number) => new Date(asOf.getTime() + d * 24 * 60 * 60 * 1000);
+
+      const aging = calculateCustomerDueAging(
+        [
+          { amountPaisa: 25000, createdAt: daysOffset(-10), dueDate: daysOffset(20) },
+          { amountPaisa: 15000, createdAt: daysOffset(-25), dueDate: daysOffset(-10) },
+          { amountPaisa: 10000, createdAt: daysOffset(-70), dueDate: daysOffset(-40) },
+        ],
+        asOf,
+      );
+
+      expect(aging.totalDuePaisa).toBe(50000);
+      expect(aging.notDueYetPaisa).toBe(25000);
+      expect(aging.overduePaisa).toBe(25000);
+      expect(aging.overdue1To30Paisa).toBe(15000);
+      expect(aging.overdue31To60Paisa).toBe(10000);
+      expect(aging.overdue61PlusPaisa).toBe(0);
+    });
   });
 });
