@@ -3,6 +3,7 @@ import { BarChart3 } from 'lucide-react';
 import type {
   DeadStockResponse,
   LowStockReportResponse,
+  PromotionPerformanceResponse,
   SalesByBranchResponse,
   SalesByCashierResponse,
   SalesByCategoryResponse,
@@ -845,6 +846,92 @@ export function ReportViewer({ reportType, data, currency }: ReportViewerProps) 
               ))}
             </TableBody>
           </Table>
+        </div>
+      );
+    }
+
+    case ReportType.PROMOTION_PERFORMANCE: {
+      const perf = data as PromotionPerformanceResponse;
+      return (
+        <div className="space-y-4">
+          <KpiRow
+            currency={currency}
+            cards={[
+              { label: 'Total Redemptions', text: String(perf.summary.totalRedemptions) },
+              {
+                label: 'Discount Given',
+                paisa: perf.summary.totalDiscountGivenPaisa,
+                tone: 'warning',
+              },
+              {
+                label: 'Promo Net Sales',
+                paisa: perf.summary.totalPromoNetSalesPaisa,
+                tone: 'positive',
+              },
+              {
+                label: 'Non-Promo Avg Order',
+                paisa: perf.summary.nonPromoAvgOrderValuePaisa,
+              },
+            ]}
+          />
+          {perf.items.length === 0 ? (
+            <EmptyState
+              icon={BarChart3}
+              title="No promotion activity"
+              description="No promotions found for the selected filter window."
+            />
+          ) : (
+            <div className="rounded-lg border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Promotion</TableHead>
+                    <TableHead>Type / Scope</TableHead>
+                    <TableHead className="text-right">Redemptions</TableHead>
+                    <TableHead className="text-right">Discount Given</TableHead>
+                    <TableHead className="text-right">Promo Gross Sales</TableHead>
+                    <TableHead className="text-right">Promo Net Sales</TableHead>
+                    <TableHead className="text-right">Incremental Lift</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {perf.items.map((item) => (
+                    <TableRow key={item.promotionId}>
+                      <TableCell>
+                        <div className="font-medium">{item.name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {item.code ? `${item.code} · ` : ''}
+                          {item.isActive ? 'Active' : 'Inactive'}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {item.type} · {item.scope}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {item.redemptionsCount}
+                      </TableCell>
+                      <TableCell className="text-right text-amber-700">
+                        <MoneyDisplay paisa={item.discountGivenPaisa} currency={currency} />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <MoneyDisplay paisa={item.promoGrossSalesPaisa} currency={currency} />
+                      </TableCell>
+                      <TableCell className="text-right font-semibold">
+                        <MoneyDisplay paisa={item.promoNetSalesPaisa} currency={currency} />
+                      </TableCell>
+                      <TableCell
+                        className={`text-right font-medium ${
+                          item.incrementalLiftPaisa >= 0 ? 'text-emerald-600' : 'text-destructive'
+                        }`}
+                      >
+                        <MoneyDisplay paisa={item.incrementalLiftPaisa} currency={currency} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </div>
       );
     }

@@ -29,6 +29,8 @@ export interface PosCartItem {
   baseUnitPricePaisa?: number;
   unitPricePaisa: number;
   appliedPriceListName?: string | null;
+  promoDiscountPaisa?: number;
+  isBundle?: boolean;
   productVatRatePercent: number;
   quantity: number;
   discount: PosDiscountConfig;
@@ -66,6 +68,8 @@ export function productToCartItem(product: ProductListItem, quantity = 1): PosCa
     baseUnitPricePaisa: product.sellingPricePaisa,
     unitPricePaisa: product.sellingPricePaisa,
     appliedPriceListName: null,
+    promoDiscountPaisa: 0,
+    isBundle: Boolean(product.isBundle),
     productVatRatePercent: product.vatRatePercent,
     quantity,
     discount: { mode: 'NONE', value: 0 },
@@ -129,6 +133,7 @@ export function computePosCartSummary(
         quantity: item.quantity,
         unitPricePaisa: item.unitPricePaisa,
         vatRatePercent: resolveEffectiveVatRate(item.productVatRatePercent, tenantVatRatePercent),
+        promoDiscountPaisa: item.promoDiscountPaisa ?? 0,
         ...(lineDisc.discountPaisa !== undefined ? { discountPaisa: lineDisc.discountPaisa } : {}),
         ...(lineDisc.discountPercent !== undefined
           ? { discountPercent: lineDisc.discountPercent }

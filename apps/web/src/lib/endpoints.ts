@@ -6,6 +6,7 @@ import type {
   AuthTokens,
   Branch,
   Brand,
+  BundleAvailabilityItem,
   CashBookResponse,
   Category,
   CsvImportReport,
@@ -32,8 +33,12 @@ import type {
   PayablesReport,
   PlanItem,
   PriceList,
+  ProductBundleRecord,
   ProductDetail,
   ProductListItem,
+  PromotionPerformanceResponse,
+  PromotionPreviewResponse,
+  PromotionRecord,
   PublicQuotation,
   PurchaseInvoice,
   PurchaseReturn,
@@ -842,6 +847,9 @@ export const reportsApi = {
     } = {},
   ) => apiRequestPaginated<ShiftReportItem[]>('/reports/shifts', { query }),
 
+  getPromotionPerformance: (query: { branchId?: string; startDate?: string; endDate?: string } = {}) =>
+    apiRequest<PromotionPerformanceResponse>('/reports/promotions/performance', { query }),
+
   createExport: (data: CreateReportExportInput) =>
     apiRequest<ReportExportRecord>('/reports/exports', { method: 'POST', body: data }),
 
@@ -1058,4 +1066,50 @@ export const b2bApi = {
 
   createInvoiceFromChallans: (data: CreateInvoiceFromChallansInput) =>
     apiRequest<SaleDetail>('/b2b/invoices/from-challans', { method: 'POST', body: data }),
+};
+
+export const promotionsApi = {
+  listPromotions: (
+    query: {
+      search?: string;
+      type?: 'PERCENTAGE_OFF' | 'AMOUNT_OFF' | 'BUY_X_GET_Y';
+      scope?: 'CART' | 'PRODUCT' | 'CATEGORY' | 'BRAND';
+      isActive?: boolean;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<PromotionRecord[]>('/promotions', { query }),
+
+  getPromotion: (id: string) => apiRequest<PromotionRecord>(`/promotions/${id}`),
+
+  createPromotion: (data: Record<string, unknown>) =>
+    apiRequest<PromotionRecord>('/promotions', { method: 'POST', body: data }),
+
+  updatePromotion: (id: string, data: Record<string, unknown>) =>
+    apiRequest<PromotionRecord>(`/promotions/${id}`, { method: 'PATCH', body: data }),
+
+  deletePromotion: (id: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(`/promotions/${id}`, { method: 'DELETE' }),
+
+  previewPromotions: (data: {
+    customerId?: string | null;
+    items: Array<{ productId: string; variantId?: string | null; quantity: number }>;
+  }) => apiRequest<PromotionPreviewResponse>('/promotions/preview', { method: 'POST', body: data }),
+
+  listBundles: (query: { search?: string; isActive?: boolean; page?: number; limit?: number } = {}) =>
+    apiRequestPaginated<ProductBundleRecord[]>('/bundles', { query }),
+
+  getBundle: (id: string) => apiRequest<ProductBundleRecord>(`/bundles/${id}`),
+
+  getBundleAvailability: (branchId: string) =>
+    apiRequest<BundleAvailabilityItem[]>('/bundles/availability', { query: { branchId } }),
+
+  createBundle: (data: Record<string, unknown>) =>
+    apiRequest<ProductBundleRecord>('/bundles', { method: 'POST', body: data }),
+
+  updateBundle: (id: string, data: Record<string, unknown>) =>
+    apiRequest<ProductBundleRecord>(`/bundles/${id}`, { method: 'PATCH', body: data }),
+
+  deleteBundle: (id: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(`/bundles/${id}`, { method: 'DELETE' }),
 };

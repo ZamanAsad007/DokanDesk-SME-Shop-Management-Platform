@@ -18,7 +18,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { Permission, Role, getRolePermissions } from '@dokandesk/shared';
 import { PosPage } from './PosPage';
-import { catalogApi, customersApi, inventoryApi, salesApi, tenantsApi } from '@/lib/endpoints';
+import { catalogApi, customersApi, inventoryApi, promotionsApi, salesApi, tenantsApi } from '@/lib/endpoints';
 import { ApiError } from '@/lib/api-client';
 import type { Customer, HeldCart, ProductListItem, SaleDetail } from '@/lib/types';
 
@@ -199,6 +199,14 @@ describe('PosPage', () => {
     vi.spyOn(customersApi, 'list').mockResolvedValue({
       data: [sampleCustomer],
       meta: { total: 1, page: 1, limit: 25, hasMore: false },
+    });
+    vi.spyOn(promotionsApi, 'getBundleAvailability').mockResolvedValue([]);
+    vi.spyOn(promotionsApi, 'previewPromotions').mockResolvedValue({
+      subtotalPaisa: 0,
+      totalPromoDiscountPaisa: 0,
+      finalNetBeforeVatPaisa: 0,
+      lines: [],
+      appliedPromotions: [],
     });
   });
 
@@ -424,5 +432,47 @@ describe('PosPage', () => {
         managerPin: '4321',
       });
     });
+  });
+
+  it('displays live applied promotions preview and savings in the POS cart', async () => {
+    vi.spyOn(promotionsApi, 'previewPromotions').mockResolvedValue({
+      subtotalPaisa: 50000,
+      totalPromoDiscountPaisa: 5000,
+      finalNetBeforeVatPaisa: 45000,
+      lines: [
+        {
+          lineIndex: 0,
+          productId: sampleProducts[0].id,
+          variantId: null,
+          grossPaisa: 50000,
+          promoDiscountPaisa: 5000,
+          netAfterPromoPaisa: 45000,
+          appliedPromotions: [
+            { promotionId: 'promo-1', name: '10% Grains Promo', discountPaisa: 5000 },
+          ],
+        },
+      ],
+      appliedPromotions: [
+        {
+          promotionId: 'promo-1',
+          name: '10% Grains Promo',
+          code: 'GRAINS10',
+          type: 'PERCENTAGE_OFF',
+          scope: 'CATEGORY',
+          stackable: true,
+          priority: 1,
+          discountPaisa: 5000,
+        },
+      ],
+    });
+
+    const user = userEvent.setup();
+    renderPosPage();
+
+    const riceButton = await screen.findByText('Basmati Rice 5kg');
+    await user.click(riceButton);
+
+    await screen.findByLabelText(/applied promotions/i);
+    expect(screen.getByText(/10% Grains Promo \(GRAINS10\)/i)).toBeInTheDocument();
   });
 });

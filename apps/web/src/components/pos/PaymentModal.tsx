@@ -154,7 +154,8 @@ export function PaymentModal({
     !canOverrideDiscount &&
     (pinRequiredByServer ||
       (cashierMaxDiscountPercent !== undefined &&
-        (totals?.effectiveDiscountPercent ?? 0) > cashierMaxDiscountPercent));
+        (totals?.effectiveManualDiscountPercent ?? totals?.effectiveDiscountPercent ?? 0) >
+          cashierMaxDiscountPercent));
 
   const missingCustomerForDue = evaluation.dueTotalPaisa > 0 && !customer;
   const creditLimitExceeded =

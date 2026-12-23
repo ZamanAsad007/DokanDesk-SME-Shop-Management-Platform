@@ -130,6 +130,14 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       Permission.REPORTS_OWN_SHIFT,
     ],
   },
+  {
+    type: ReportType.PROMOTION_PERFORMANCE,
+    name: 'Promotion Performance',
+    category: 'Sales',
+    description: 'Discount given vs gross/net sales and incremental lift per promotion.',
+    filters: ['branchId', 'startDate', 'endDate'],
+    anyPermission: [Permission.REPORTS_ALL, Permission.REPORTS_FINANCIAL],
+  },
 ];
 
 export function filterVisibleReports(
