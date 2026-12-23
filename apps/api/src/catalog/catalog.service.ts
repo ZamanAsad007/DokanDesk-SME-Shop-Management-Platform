@@ -417,6 +417,17 @@ export class CatalogService {
           brand: true,
           unit: true,
           variants: { where: { is_active: true } },
+          bundle: {
+            include: {
+              items: {
+                include: {
+                  component_product: {
+                    select: { id: true, name: true, sku: true },
+                  },
+                },
+              },
+            },
+          },
         },
       }),
       this.prisma.product.count({ where }),
@@ -435,11 +446,20 @@ export class CatalogService {
         vatRatePercent: Number(p.vat_rate_percent),
         reorderLevel: Number(p.reorder_level),
         imageUrl: p.image_url,
+        isBundle: p.is_bundle,
         isActive: p.is_active,
         category: p.category ? { id: p.category.id, name: p.category.name } : null,
         brand: p.brand ? { id: p.brand.id, name: p.brand.name } : null,
         unit: { id: p.unit.id, name: p.unit.name, code: p.unit.code },
         variantsCount: p.variants.length,
+        bundleItems: p.bundle
+          ? p.bundle.items.map((bi) => ({
+              componentProductId: bi.component_product_id,
+              componentName: bi.component_product.name,
+              componentSku: bi.component_product.sku,
+              quantity: Number(bi.quantity),
+            }))
+          : [],
         createdAt: p.created_at,
         updatedAt: p.updated_at,
       })),
@@ -460,6 +480,17 @@ export class CatalogService {
         brand: true,
         unit: true,
         variants: true,
+        bundle: {
+          include: {
+            items: {
+              include: {
+                component_product: {
+                  select: { id: true, name: true, sku: true },
+                },
+              },
+            },
+          },
+        },
         price_history: {
           orderBy: { created_at: 'desc' },
           take: 10,
@@ -486,7 +517,16 @@ export class CatalogService {
       vatRatePercent: Number(product.vat_rate_percent),
       reorderLevel: Number(product.reorder_level),
       imageUrl: product.image_url,
+      isBundle: product.is_bundle,
       isActive: product.is_active,
+      bundleItems: product.bundle
+        ? product.bundle.items.map((bi) => ({
+            componentProductId: bi.component_product_id,
+            componentName: bi.component_product.name,
+            componentSku: bi.component_product.sku,
+            quantity: Number(bi.quantity),
+          }))
+        : [],
       category: product.category ? { id: product.category.id, name: product.category.name } : null,
       brand: product.brand ? { id: product.brand.id, name: product.brand.name } : null,
       unit: {

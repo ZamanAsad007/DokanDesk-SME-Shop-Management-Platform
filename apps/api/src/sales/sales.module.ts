@@ -4,12 +4,13 @@ import { AuthModule } from '../auth/auth.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { CustomersModule } from '../customers/customers.module.js';
 import { AccountsModule } from '../accounts/accounts.module.js';
+import { PromotionsModule } from '../promotions/promotions.module.js';
 import { SalesController } from './sales.controller.js';
 import { SalesService } from './sales.service.js';
 import { SaleInvoicePdfService } from './services/sale-invoice-pdf.service.js';
 
 @Module({
-  imports: [PrismaModule, AuthModule, InventoryModule, CustomersModule, AccountsModule],
+  imports: [PrismaModule, AuthModule, InventoryModule, CustomersModule, AccountsModule, PromotionsModule],
   controllers: [SalesController],
   providers: [SalesService, SaleInvoicePdfService],
   exports: [SalesService],

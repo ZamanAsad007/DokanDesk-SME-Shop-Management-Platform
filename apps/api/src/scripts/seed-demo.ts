@@ -1043,6 +1043,85 @@ export async function runDemoSeed(prisma: PrismaClient): Promise<{
     data: { current_balance_paisa: mobileBalance },
   });
 
+  // 7. Sample Promotions & Bundle Kit (Phase 24)
+  const mangoJuice = products.find((p) => p.sku === 'DEMO-JUICE-1L')?.record;
+  const biscuits = products.find((p) => p.sku === 'DEMO-BISC-200')?.record;
+  if (mangoJuice && biscuits) {
+    const teaSnackBundleProduct = await prisma.product.create({
+      data: {
+        tenant_id: tenant.id,
+        category_id: catSnacks.id,
+        brand_id: brandFresh.id,
+        unit_id: pcsUnit.id,
+        name: 'Demo Refreshment Combo (Juice + Biscuits)',
+        sku: 'DEMO-COMBO-01',
+        barcode: '890100000099',
+        cost_price: BigInt(9500 + 4200),
+        selling_price: BigInt(17500),
+        vat_rate_percent: new Prisma.Decimal(5),
+        reorder_level: new Prisma.Decimal(0),
+        is_bundle: true,
+      },
+    });
+    await prisma.productBundle.create({
+      data: {
+        tenant_id: tenant.id,
+        product_id: teaSnackBundleProduct.id,
+        notes: '1L Mango Juice + Butter Biscuits Pack combo',
+        items: {
+          create: [
+            {
+              tenant_id: tenant.id,
+              component_product_id: mangoJuice.id,
+              quantity: new Prisma.Decimal(1),
+            },
+            {
+              tenant_id: tenant.id,
+              component_product_id: biscuits.id,
+              quantity: new Prisma.Decimal(1),
+            },
+          ],
+        },
+      },
+    });
+  }
+
+  await prisma.promotion.create({
+    data: {
+      tenant_id: tenant.id,
+      name: 'Beverages 10% Off',
+      code: 'BEV10',
+      description: 'Automatic 10% discount on all beverage products',
+      type: 'PERCENTAGE_OFF',
+      scope: 'CATEGORY',
+      conditions: { categoryIds: [catBeverages.id], discountPercent: 10 },
+      priority: 10,
+      stackable: true,
+      min_cart_paisa: 0n,
+      is_active: true,
+      created_by: owner.id,
+    },
+  });
+
+  await prisma.promotion.create({
+    data: {
+      tenant_id: tenant.id,
+      name: 'Buy 2 Biscuits Get 1 Free',
+      code: 'BISCBOGO',
+      description: 'Buy 2 packs of Demo Butter Biscuits and get the 3rd free',
+      type: 'BUY_X_GET_Y',
+      scope: 'PRODUCT',
+      conditions: biscuits
+        ? { productIds: [biscuits.id], buyQty: 2, getQty: 1, getDiscountPercent: 100 }
+        : { buyQty: 2, getQty: 1, getDiscountPercent: 100 },
+      priority: 5,
+      stackable: true,
+      min_cart_paisa: 0n,
+      is_active: Boolean(biscuits),
+      created_by: owner.id,
+    },
+  });
+
   console.log(
     `Demo seed complete: shop='${DEMO_SHOP_SLUG}', products=${products.length}, customers=${customers.length}, sales=${salesCount} across 60 days.`,
   );

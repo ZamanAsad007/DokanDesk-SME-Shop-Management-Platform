@@ -355,6 +355,12 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
           page: 1,
           limit: 100,
         });
+      case ReportType.PROMOTION_PERFORMANCE:
+        return this.reportsService.getPromotionPerformance(tenantId, {
+          branchId,
+          startDate,
+          endDate,
+        });
       default:
         throw new BadRequestException({
           code: ApiErrorCode.BAD_REQUEST,
@@ -401,6 +407,7 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
         Permission.REPORTS_FINANCIAL,
         Permission.ACCOUNTS_VIEW,
       ],
+      [ReportType.PROMOTION_PERFORMANCE]: [Permission.REPORTS_ALL, Permission.REPORTS_FINANCIAL],
     };
 
     const allowed = required[reportType] ?? [Permission.REPORTS_ALL];
