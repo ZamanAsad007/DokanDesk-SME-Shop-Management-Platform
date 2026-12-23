@@ -75,6 +75,9 @@ export const Permission = {
   QUOTES_MANAGE: 'quotes.manage',
   ORDERS_MANAGE: 'orders.manage',
   PRICELISTS_MANAGE: 'pricelists.manage',
+
+  // Promotions & Bundles (Phase 24)
+  PROMOTIONS_MANAGE: 'promotions.manage',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -118,6 +121,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.QUOTES_MANAGE,
     Permission.ORDERS_MANAGE,
     Permission.PRICELISTS_MANAGE,
+    Permission.PROMOTIONS_MANAGE,
   ],
 
   [Role.CASHIER]: [

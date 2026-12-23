@@ -18,6 +18,7 @@ export const ReportType = {
   SHIFT_SUMMARY: 'SHIFT_SUMMARY',
   PROFIT_AND_LOSS: 'PROFIT_AND_LOSS',
   CASH_BOOK: 'CASH_BOOK',
+  PROMOTION_PERFORMANCE: 'PROMOTION_PERFORMANCE',
 } as const;
 export type ReportType = (typeof ReportType)[keyof typeof ReportType];
 

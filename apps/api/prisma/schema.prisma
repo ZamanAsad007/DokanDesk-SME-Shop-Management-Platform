@@ -131,6 +131,10 @@ model Tenant {
   delivery_challans     DeliveryChallan[]
   delivery_challan_items DeliveryChallanItem[]
   delivery_challan_billings DeliveryChallanBilling[]
+  product_bundles       ProductBundle[]
+  product_bundle_items  ProductBundleItem[]
+  promotions            Promotion[]
+  promotion_redemptions PromotionRedemption[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -226,6 +230,7 @@ model Product {
   vat_rate_percent Decimal          @default(0.00) @db.Decimal(5, 2)
   reorder_level    Decimal          @default(0) @db.Decimal(14, 3)
   image_url        String?          @db.VarChar(512)
+  is_bundle        Boolean          @default(false)
   is_active        Boolean          @default(true)
   created_at       DateTime         @default(now()) @db.Timestamptz
   updated_at       DateTime         @updatedAt @db.Timestamptz
@@ -245,6 +250,8 @@ model Product {
   quotation_items        QuotationItem[]
   sales_order_items      SalesOrderItem[]
   delivery_challan_items DeliveryChallanItem[]
+  bundle                 ProductBundle?
+  bundle_component_in    ProductBundleItem[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -826,6 +833,7 @@ model Customer {
   quotations          Quotation[]
   sales_orders        SalesOrder[]
   delivery_challans   DeliveryChallan[]
+  promotion_redemptions PromotionRedemption[]
 
   @@unique([tenant_id, phone])
   @@index([tenant_id])
@@ -1014,12 +1022,14 @@ model Sale {
   subtotal_paisa       BigInt
   line_discount_paisa  BigInt     @default(0)
   order_discount_paisa BigInt     @default(0)
+  promo_discount_paisa BigInt     @default(0)
   discount_paisa       BigInt     @default(0)
   vat_paisa            BigInt     @default(0)
   total_paisa          BigInt
   paid_paisa           BigInt     @default(0)
   due_paisa            BigInt     @default(0)
   change_paisa         BigInt     @default(0)
+  applied_promotions   Json?
   notes                String?    @db.Text
   discount_approved_by String?    @db.Uuid
   voided_at            DateTime?  @db.Timestamptz
@@ -1033,6 +1043,7 @@ model Sale {
   payments             SalePayment[]
   returns              SaleReturn[]
   challan_billings     DeliveryChallanBilling[]
+  promotion_redemptions PromotionRedemption[]
 
   @@unique([tenant_id, branch_id, invoice_number])
   @@unique([tenant_id, idempotency_key])
@@ -1061,11 +1072,14 @@ model SaleItem {
   unit_price_paisa  BigInt
   unit_cost_paisa   BigInt
   gross_paisa       BigInt
+  promo_discount_paisa BigInt       @default(0)
   discount_paisa    BigInt          @default(0)
   vat_rate_percent  Decimal         @default(0.00) @db.Decimal(5, 2)
   vat_paisa         BigInt          @default(0)
   total_paisa       BigInt
   returned_quantity Decimal         @default(0) @db.Decimal(14, 3)
+  is_bundle         Boolean         @default(false)
+  bundle_components Json?
   created_at        DateTime        @default(now()) @db.Timestamptz
 
   return_items      SaleReturnItem[]
@@ -1729,4 +1743,113 @@ model DeliveryChallanBilling {
   @@index([delivery_challan_id])
   @@index([delivery_challan_item_id])
   @@map("delivery_challan_billings")
+}
+
+// ================= PROMOTIONS & BUNDLES (PHASE 24) =================
+
+enum PromotionType {
+  PERCENTAGE_OFF
+  AMOUNT_OFF
+  BUY_X_GET_Y
+}
+
+enum PromotionScope {
+  CART
+  PRODUCT
+  CATEGORY
+  BRAND
+}
+
+enum PromotionRedemptionStatus {
+  APPLIED
+  VOIDED
+}
+
+model ProductBundle {
+  id         String              @id @default(uuid()) @db.Uuid
+  tenant_id  String              @db.Uuid
+  tenant     Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  product_id String              @unique @db.Uuid
+  product    Product             @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  notes      String?             @db.Text
+  created_at DateTime            @default(now()) @db.Timestamptz
+  updated_at DateTime            @updatedAt @db.Timestamptz
+
+  items      ProductBundleItem[]
+
+  @@index([tenant_id])
+  @@map("product_bundles")
+}
+
+model ProductBundleItem {
+  id                   String        @id @default(uuid()) @db.Uuid
+  tenant_id            String        @db.Uuid
+  tenant               Tenant        @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  bundle_id            String        @db.Uuid
+  bundle               ProductBundle @relation(fields: [bundle_id], references: [id], onDelete: Cascade)
+  component_product_id String        @db.Uuid
+  component_product    Product       @relation(fields: [component_product_id], references: [id], onDelete: Restrict)
+  quantity             Decimal       @db.Decimal(14, 3)
+  created_at           DateTime      @default(now()) @db.Timestamptz
+
+  @@unique([bundle_id, component_product_id])
+  @@index([tenant_id])
+  @@index([component_product_id])
+  @@map("product_bundle_items")
+}
+
+model Promotion {
+  id                 String                @id @default(uuid()) @db.Uuid
+  tenant_id          String                @db.Uuid
+  tenant             Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  name               String                @db.VarChar(128)
+  code               String?               @db.VarChar(32)
+  description        String?               @db.Text
+  type               PromotionType
+  scope              PromotionScope
+  conditions         Json
+  priority           Int                   @default(10)
+  stackable          Boolean               @default(true)
+  valid_from         DateTime?             @db.Timestamptz
+  valid_to           DateTime?             @db.Timestamptz
+  happy_hour_start   String?               @db.VarChar(5)
+  happy_hour_end     String?               @db.VarChar(5)
+  happy_hour_days    Json?
+  min_cart_paisa     BigInt                @default(0)
+  usage_limit        Int?
+  per_customer_limit Int?
+  redemption_count   Int                   @default(0)
+  is_active          Boolean               @default(true)
+  created_by         String?               @db.Uuid
+  created_at         DateTime              @default(now()) @db.Timestamptz
+  updated_at         DateTime              @updatedAt @db.Timestamptz
+
+  redemptions        PromotionRedemption[]
+
+  @@unique([tenant_id, code])
+  @@index([tenant_id, is_active, priority])
+  @@map("promotions")
+}
+
+model PromotionRedemption {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  tenant_id          String                    @db.Uuid
+  tenant             Tenant                    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  promotion_id       String                    @db.Uuid
+  promotion          Promotion                 @relation(fields: [promotion_id], references: [id], onDelete: Cascade)
+  sale_id            String                    @db.Uuid
+  sale               Sale                      @relation(fields: [sale_id], references: [id], onDelete: Cascade)
+  customer_id        String?                   @db.Uuid
+  customer           Customer?                 @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  discount_paisa     BigInt
+  sale_subtotal_paisa BigInt
+  sale_total_paisa   BigInt
+  status             PromotionRedemptionStatus @default(APPLIED)
+  voided_at          DateTime?                 @db.Timestamptz
+  created_at         DateTime                  @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, promotion_id, status])
+  @@index([tenant_id, promotion_id, customer_id, status])
+  @@index([sale_id])
+  @@map("promotion_redemptions")
 }
