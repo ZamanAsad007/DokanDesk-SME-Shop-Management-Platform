@@ -55,6 +55,8 @@ export const enTranslations = {
       products: 'Products',
       categoriesUnits: 'Categories & Units',
       csvImportExport: 'CSV Import / Export',
+      promotions: 'Promotions',
+      bundles: 'Bundles & Kits',
       stockLevels: 'Stock Levels',
       stockMovements: 'Stock Movements',
       adjustmentsTransfers: 'Adjustments & Transfers',

@@ -161,11 +161,18 @@ export interface ProductListItem {
   vatRatePercent: number;
   reorderLevel: number;
   imageUrl: string | null;
+  isBundle?: boolean;
   isActive: boolean;
   category: { id: string; name: string } | null;
   brand: { id: string; name: string } | null;
   unit: { id: string; name: string; code: string };
   variantsCount: number;
+  bundleItems?: Array<{
+    componentProductId: string;
+    componentName: string;
+    componentSku: string;
+    quantity: number;
+  }>;
   createdAt: string;
   updatedAt: string;
 }
@@ -1532,4 +1539,148 @@ export interface DeliveryChallan {
     quantity: number;
     sale?: { id: string; invoice_number: string; total_paisa: number; due_date: string | null };
   }>;
+}
+
+// ================= PROMOTIONS & BUNDLES (PHASE 24) =================
+
+export interface PromotionConditions {
+  discountPercent?: number;
+  discountAmountPaisa?: number;
+  maxDiscountPaisa?: number | null;
+  productIds?: string[];
+  categoryIds?: string[];
+  brandIds?: string[];
+  customerGroupIds?: string[];
+  buyQty?: number;
+  getQty?: number;
+  getDiscountPercent?: number;
+  rewardProductIds?: string[];
+}
+
+export interface PromotionRecord {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  type: 'PERCENTAGE_OFF' | 'AMOUNT_OFF' | 'BUY_X_GET_Y';
+  scope: 'CART' | 'PRODUCT' | 'CATEGORY' | 'BRAND';
+  conditions: PromotionConditions;
+  priority: number;
+  stackable: boolean;
+  validFrom: string | null;
+  validTo: string | null;
+  happyHourStart: string | null;
+  happyHourEnd: string | null;
+  happyHourDays: number[] | null;
+  minCartPaisa: number;
+  usageLimit: number | null;
+  perCustomerLimit: number | null;
+  redemptionCount: number;
+  isActive: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PromotionPreviewResponse {
+  subtotalPaisa: number;
+  totalPromoDiscountPaisa: number;
+  finalNetBeforeVatPaisa: number;
+  lines: Array<{
+    lineIndex: number;
+    productId: string;
+    variantId: string | null;
+    grossPaisa: number;
+    promoDiscountPaisa: number;
+    netAfterPromoPaisa: number;
+    appliedPromotions: Array<{
+      promotionId: string;
+      name: string;
+      discountPaisa: number;
+    }>;
+  }>;
+  appliedPromotions: Array<{
+    promotionId: string;
+    name: string;
+    code: string | null;
+    type: 'PERCENTAGE_OFF' | 'AMOUNT_OFF' | 'BUY_X_GET_Y';
+    scope: 'CART' | 'PRODUCT' | 'CATEGORY' | 'BRAND';
+    stackable: boolean;
+    priority: number;
+    discountPaisa: number;
+  }>;
+}
+
+export interface ProductBundleRecord {
+  id: string;
+  tenantId: string;
+  productId: string;
+  notes: string | null;
+  product: {
+    id: string;
+    name: string;
+    sku: string;
+    barcode: string | null;
+    description: string | null;
+    costPricePaisa: number;
+    sellingPricePaisa: number;
+    vatRatePercent: number;
+    isActive: boolean;
+    category: { id: string; name: string } | null;
+    brand: { id: string; name: string } | null;
+    unit: { id: string; name: string; code: string };
+  };
+  componentTotalCostPaisa: number;
+  componentTotalSellingPaisa: number;
+  savingsPaisa: number;
+  items: Array<{
+    id: string;
+    componentProductId: string;
+    quantity: number;
+    componentProduct: {
+      id: string;
+      name: string;
+      sku: string;
+      costPricePaisa: number;
+      sellingPricePaisa: number;
+      unit: { id: string; name: string; code: string };
+    };
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BundleAvailabilityItem {
+  bundleId: string;
+  productId: string;
+  availableQuantity: number;
+}
+
+export interface PromotionPerformanceResponse {
+  items: Array<{
+    promotionId: string;
+    name: string;
+    code: string | null;
+    type: string;
+    scope: string;
+    isActive: boolean;
+    redemptionsCount: number;
+    uniqueCustomersCount: number;
+    discountGivenPaisa: number;
+    promoGrossSalesPaisa: number;
+    promoNetSalesPaisa: number;
+    avgOrderValuePaisa: number;
+    incrementalLiftPaisa: number;
+    netSalesAfterDiscountCostPaisa: number;
+  }>;
+  summary: {
+    totalPromotions: number;
+    totalRedemptions: number;
+    totalDiscountGivenPaisa: number;
+    totalPromoGrossSalesPaisa: number;
+    totalPromoNetSalesPaisa: number;
+    nonPromoSalesCount: number;
+    nonPromoAvgOrderValuePaisa: number;
+  };
 }

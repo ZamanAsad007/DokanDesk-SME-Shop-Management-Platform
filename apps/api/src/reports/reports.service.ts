@@ -144,6 +144,13 @@ export class ReportsService {
         formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
         filters: ['accountId', 'branchId', 'startDate', 'endDate'],
       },
+      {
+        type: ReportType.PROMOTION_PERFORMANCE,
+        name: 'Promotion Performance',
+        category: 'Sales',
+        formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
+        filters: ['branchId', 'startDate', 'endDate'],
+      },
     ];
   }
 
@@ -1246,6 +1253,132 @@ export class ReportsService {
         netRevenuePaisa: mapped.reduce((s, i) => s + i.netRevenuePaisa, 0),
         cogsPaisa: mapped.reduce((s, i) => s + i.cogsPaisa, 0),
         grossProfitPaisa: mapped.reduce((s, i) => s + i.grossProfitPaisa, 0),
+      },
+    };
+  }
+
+  async getPromotionPerformance(tenantId: string, query: ReportDateRangeQueryInput) {
+    if (query.branchId) {
+      await this.assertBranchBelongsToTenant(tenantId, query.branchId);
+    }
+
+    const branchId = query.branchId ?? null;
+    const startDate = query.startDate ?? null;
+    const endDate = query.endDate ?? null;
+
+    const [promoRows, nonPromoBaseline] = await Promise.all([
+      this.prisma.$queryRaw<
+        Array<{
+          promotion_id: string;
+          name: string;
+          code: string | null;
+          type: string;
+          scope: string;
+          is_active: boolean;
+          redemptions_count: string;
+          unique_customers_count: string;
+          discount_given_paisa: string | null;
+          promo_gross_sales_paisa: string | null;
+          promo_net_sales_paisa: string | null;
+        }>
+      >`
+        SELECT
+          pr.id AS promotion_id,
+          pr.name,
+          pr.code,
+          pr.type::text AS type,
+          pr.scope::text AS scope,
+          pr.is_active,
+          COUNT(s.id)::bigint AS redemptions_count,
+          COUNT(DISTINCT CASE WHEN s.id IS NOT NULL THEN r.customer_id END)::bigint AS unique_customers_count,
+          COALESCE(SUM(CASE WHEN s.id IS NOT NULL THEN r.discount_paisa ELSE 0 END), 0)::bigint AS discount_given_paisa,
+          COALESCE(SUM(s.subtotal_paisa), 0)::bigint AS promo_gross_sales_paisa,
+          COALESCE(SUM(s.total_paisa), 0)::bigint AS promo_net_sales_paisa
+        FROM promotions pr
+        LEFT JOIN promotion_redemptions r
+          ON r.promotion_id = pr.id
+          AND r.tenant_id = ${tenantId}::uuid
+          AND r.status = 'APPLIED'
+        LEFT JOIN sales s
+          ON s.id = r.sale_id
+          AND s.tenant_id = ${tenantId}::uuid
+          AND s.status <> 'VOIDED'
+          AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)
+          AND (${startDate}::timestamptz IS NULL OR s.created_at >= ${startDate}::timestamptz)
+          AND (${endDate}::timestamptz IS NULL OR s.created_at <= ${endDate}::timestamptz)
+        WHERE pr.tenant_id = ${tenantId}::uuid
+        GROUP BY pr.id, pr.name, pr.code, pr.type, pr.scope, pr.is_active, pr.priority, pr.created_at
+        ORDER BY COALESCE(SUM(r.discount_paisa), 0) DESC, pr.priority ASC, pr.created_at DESC
+      `,
+      this.prisma.$queryRaw<
+        Array<{
+          non_promo_sales_count: string;
+          non_promo_net_sales_paisa: string | null;
+        }>
+      >`
+        SELECT
+          COUNT(*)::bigint AS non_promo_sales_count,
+          COALESCE(SUM(s.total_paisa), 0)::bigint AS non_promo_net_sales_paisa
+        FROM sales s
+        WHERE s.tenant_id = ${tenantId}::uuid
+          AND s.status <> 'VOIDED'
+          AND s.promo_discount_paisa = 0
+          AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)
+          AND (${startDate}::timestamptz IS NULL OR s.created_at >= ${startDate}::timestamptz)
+          AND (${endDate}::timestamptz IS NULL OR s.created_at <= ${endDate}::timestamptz)
+      `,
+    ]);
+
+    const nonPromoSalesCount = Number(nonPromoBaseline[0]?.non_promo_sales_count ?? 0);
+    const nonPromoNetSalesPaisa = Number(nonPromoBaseline[0]?.non_promo_net_sales_paisa ?? 0);
+    const nonPromoAvgOrderValuePaisa =
+      nonPromoSalesCount > 0 ? Math.round(nonPromoNetSalesPaisa / nonPromoSalesCount) : 0;
+
+    // Only count redemptions where a matching non-voided sale exists in the filtered window
+    // Note: LEFT JOIN with filter in ON clause keeps promotions with 0 matching sales,
+    // so we must check s.id via COUNT(s.id) or filter in JS? Wait: in SQL above, r was joined without
+    // filtering s! Let's fix that cleanly: COUNT(s.id) and SUM(CASE WHEN s.id IS NOT NULL ...)
+    const items = promoRows.map((row) => {
+      const redemptionsCount = Number(row.redemptions_count ?? 0);
+      const discountGivenPaisa = Number(row.discount_given_paisa ?? 0);
+      const promoGrossSalesPaisa = Number(row.promo_gross_sales_paisa ?? 0);
+      const promoNetSalesPaisa = Number(row.promo_net_sales_paisa ?? 0);
+      const avgOrderValuePaisa =
+        redemptionsCount > 0 ? Math.round(promoNetSalesPaisa / redemptionsCount) : 0;
+      const incrementalLiftPaisa =
+        redemptionsCount > 0
+          ? promoNetSalesPaisa - nonPromoAvgOrderValuePaisa * redemptionsCount
+          : 0;
+      const netSalesAfterDiscountCostPaisa = promoNetSalesPaisa - discountGivenPaisa;
+
+      return {
+        promotionId: row.promotion_id,
+        name: row.name,
+        code: row.code,
+        type: row.type,
+        scope: row.scope,
+        isActive: row.is_active,
+        redemptionsCount,
+        uniqueCustomersCount: Number(row.unique_customers_count ?? 0),
+        discountGivenPaisa,
+        promoGrossSalesPaisa,
+        promoNetSalesPaisa,
+        avgOrderValuePaisa,
+        incrementalLiftPaisa,
+        netSalesAfterDiscountCostPaisa,
+      };
+    });
+
+    return {
+      items,
+      summary: {
+        totalPromotions: items.length,
+        totalRedemptions: items.reduce((s, i) => s + i.redemptionsCount, 0),
+        totalDiscountGivenPaisa: items.reduce((s, i) => s + i.discountGivenPaisa, 0),
+        totalPromoGrossSalesPaisa: items.reduce((s, i) => s + i.promoGrossSalesPaisa, 0),
+        totalPromoNetSalesPaisa: items.reduce((s, i) => s + i.promoNetSalesPaisa, 0),
+        nonPromoSalesCount,
+        nonPromoAvgOrderValuePaisa,
       },
     };
   }

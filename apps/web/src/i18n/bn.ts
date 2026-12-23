@@ -55,6 +55,8 @@ export const bnTranslations = {
       products: 'পণ্যসমূহ',
       categoriesUnits: 'ক্যাটাগরি ও ইউনিট',
       csvImportExport: 'সিএসভি আমদানি / রপ্তানি',
+      promotions: 'প্রমোশন ও অফার',
+      bundles: 'বান্ডেল ও কিট',
       stockLevels: 'স্টক পরিমাণ',
       stockMovements: 'স্টক মুভমেন্ট',
       adjustmentsTransfers: 'সমন্বয় ও স্থানান্তর',

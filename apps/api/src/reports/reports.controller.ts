@@ -232,6 +232,16 @@ export class ReportsController {
     return this.reportsService.getShiftReport(tenantId, user, query);
   }
 
+  @Get('promotions/performance')
+  @RequireAnyPermissions(Permission.REPORTS_ALL, Permission.REPORTS_FINANCIAL)
+  @ApiOperation({ summary: 'Promotion performance report (discount given vs extra sales)' })
+  async getPromotionPerformance(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(reportDateRangeQuerySchema)) query: ReportDateRangeQueryInput,
+  ) {
+    return this.reportsService.getPromotionPerformance(tenantId, query);
+  }
+
   // ================= BACKGROUND REPORT EXPORTS (BULLMQ) =================
 
   @Post('exports')

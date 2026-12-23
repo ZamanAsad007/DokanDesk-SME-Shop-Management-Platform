@@ -20,6 +20,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { B2bModule } from './b2b/b2b.module.js';
+import { PromotionsModule } from './promotions/promotions.module.js';
 import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
 import {
   GLOBAL_THROTTLE_LIMIT,
@@ -54,6 +55,7 @@ import {
     JobsModule,
     PlatformModule,
     B2bModule,
+    PromotionsModule,
   ],
   controllers: [],
   providers: [

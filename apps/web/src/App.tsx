@@ -45,6 +45,8 @@ import { SalesOrdersPage } from '@/pages/b2b/SalesOrdersPage';
 import { SalesOrderDetailPage } from '@/pages/b2b/SalesOrderDetailPage';
 import { DeliveryChallansPage } from '@/pages/b2b/DeliveryChallansPage';
 import { PublicQuotationPage } from '@/pages/b2b/PublicQuotationPage';
+import { PromotionsPage } from '@/pages/promotions/PromotionsPage';
+import { BundlesPage } from '@/pages/promotions/BundlesPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -284,6 +286,23 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.CATALOG_MANAGE]}>
               <CsvImportPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/promotions"
+          element={
+            <ProtectedRoute anyPermission={[Permission.PROMOTIONS_MANAGE, Permission.CATALOG_VIEW]}>
+              <PromotionsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/bundles"
+          element={
+            <ProtectedRoute anyPermission={[Permission.PROMOTIONS_MANAGE, Permission.CATALOG_VIEW]}>
+              <BundlesPage />
             </ProtectedRoute>
           }
         />

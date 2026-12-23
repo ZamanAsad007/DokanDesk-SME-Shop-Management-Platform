@@ -57,6 +57,11 @@ describe('RBAC Permissions Matrix', () => {
     ).toBe(false);
   });
 
+  it('Manager has promotions management permission while Cashier does not', () => {
+    expect(hasPermission(Role.MANAGER, Permission.PROMOTIONS_MANAGE)).toBe(true);
+    expect(hasPermission(Role.CASHIER, Permission.PROMOTIONS_MANAGE)).toBe(false);
+  });
+
   it('getRolePermissions returns an immutable list of permissions', () => {
     const cashierPerms = getRolePermissions(Role.CASHIER);
     expect(cashierPerms).toContain(Permission.SALES_CREATE);

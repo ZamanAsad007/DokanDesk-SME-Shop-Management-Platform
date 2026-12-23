@@ -16,3 +16,4 @@ export * from './accounts/accounts.js';
 export * from './reports/reports.js';
 export * from './platform/platform.js';
 export * from './b2b/b2b.js';
+export * from './promotions/promotions.js';

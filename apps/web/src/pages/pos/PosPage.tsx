@@ -21,6 +21,7 @@ import {
   Plus,
   Search,
   ShoppingCart,
+  Sparkles,
   Sun,
   Trash2,
   User,
@@ -30,9 +31,9 @@ import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/features/theme/ThemeContext';
 import { setAppLanguage } from '@/i18n';
-import { b2bApi, catalogApi, inventoryApi, salesApi, tenantsApi } from '@/lib/endpoints';
+import { b2bApi, catalogApi, inventoryApi, promotionsApi, salesApi, tenantsApi } from '@/lib/endpoints';
 import { formatApiError } from '@/lib/api-client';
-import type { Customer, ProductListItem, SaleDetail } from '@/lib/types';
+import type { Customer, ProductListItem, PromotionPreviewResponse, SaleDetail } from '@/lib/types';
 import {
   computePosCartSummary,
   findExactBarcodeOrSkuMatch,
@@ -91,6 +92,7 @@ export function PosPage() {
   });
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [expandedDiscountKey, setExpandedDiscountKey] = useState<string | null>(null);
+  const [promoPreview, setPromoPreview] = useState<PromotionPreviewResponse | null>(null);
 
   // Idempotency key for current checkout attempt
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
@@ -181,6 +183,57 @@ export function PosPage() {
     };
   }, [pricingLookupKey, cartItems.length]);
 
+  // Live automatic promotion preview in POS cart
+  useEffect(() => {
+    if (cartItems.length === 0) {
+      setPromoPreview(null);
+      return;
+    }
+    if (typeof promotionsApi?.previewPromotions !== 'function') {
+      return;
+    }
+
+    let cancelled = false;
+    const payload = JSON.parse(pricingLookupKey) as {
+      customerId: string | null;
+      items: Array<{ productId: string; variantId: string | null; quantity: number }>;
+    };
+
+    void promotionsApi
+      .previewPromotions(payload)
+      .then((res) => {
+        if (cancelled) return;
+        setPromoPreview(res);
+        setCartItems((prev) => {
+          let changed = false;
+          const next = prev.map((item, idx) => {
+            const matchedLine =
+              res.lines[idx]?.productId === item.productId
+                ? res.lines[idx]
+                : res.lines.find(
+                    (l) =>
+                      l.productId === item.productId &&
+                      (l.variantId ?? null) === (item.variantId ?? null),
+                  );
+            const nextPromo = matchedLine?.promoDiscountPaisa ?? 0;
+            if ((item.promoDiscountPaisa ?? 0) === nextPromo) {
+              return item;
+            }
+            changed = true;
+            return { ...item, promoDiscountPaisa: nextPromo };
+          });
+          return changed ? next : prev;
+        });
+      })
+      .catch(() => {
+        // Non-blocking: checkout still evaluates promotions authoritatively on server
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pricingLookupKey, cartItems.length]);
+
   // Modal states
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
@@ -248,6 +301,15 @@ export function PosPage() {
     enabled: canViewInventory && Boolean(activeBranchId),
   });
 
+  const bundleAvailabilityQuery = useQuery({
+    queryKey: ['pos', 'bundle-availability', activeBranchId],
+    queryFn: () => promotionsApi.getBundleAvailability(activeBranchId!),
+    enabled:
+      canViewInventory &&
+      Boolean(activeBranchId) &&
+      typeof promotionsApi?.getBundleAvailability === 'function',
+  });
+
   const tenantSettingsQuery = useQuery({
     queryKey: ['pos', 'tenant-settings'],
     queryFn: () => tenantsApi.getSettings(),
@@ -272,8 +334,11 @@ export function PosPage() {
     for (const lvl of stockLevelsQuery.data?.items ?? []) {
       map.set(lvl.product_id, lvl.current_quantity);
     }
+    for (const b of bundleAvailabilityQuery.data ?? []) {
+      map.set(b.productId, b.availableQuantity);
+    }
     return map;
-  }, [stockLevelsQuery.data?.items]);
+  }, [stockLevelsQuery.data?.items, bundleAvailabilityQuery.data]);
 
   const tenantVatRate = tenantSettingsQuery.data?.vatRatePercent ?? tenant?.vatRatePercent ?? 0;
   const allowNegativeStock =
@@ -289,7 +354,7 @@ export function PosPage() {
     !canOverrideDiscount &&
     totals !== null &&
     cashierMaxDiscountPercent !== undefined &&
-    totals.effectiveDiscountPercent > cashierMaxDiscountPercent;
+    totals.effectiveManualDiscountPercent > cashierMaxDiscountPercent;
 
   const addProductToCart = useCallback(
     (product: ProductListItem) => {
@@ -387,6 +452,7 @@ export function PosPage() {
     setOrderDiscount({ mode: 'NONE', value: 0 });
     setSelectedCustomer(null);
     setExpandedDiscountKey(null);
+    setPromoPreview(null);
     setIdempotencyKey(generateIdempotencyKey());
     focusSearchInput();
   }, [focusSearchInput]);
@@ -483,6 +549,7 @@ export function PosPage() {
     setReceiptModalOpen(true);
     clearCart();
     void queryClient.invalidateQueries({ queryKey: ['pos', 'stock-levels'] });
+    void queryClient.invalidateQueries({ queryKey: ['pos', 'bundle-availability'] });
     void queryClient.invalidateQueries({ queryKey: ['pos', 'customers'] });
   };
 
@@ -712,9 +779,16 @@ export function PosPage() {
                       className="group flex flex-col justify-between rounded-lg border bg-card p-3 text-left shadow-sm transition-all hover:border-primary hover:shadow focus:outline-none focus:ring-2 focus:ring-ring"
                     >
                       <div className="space-y-1">
-                        <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground group-hover:text-primary">
-                          {product.name}
-                        </p>
+                        <div className="flex items-start justify-between gap-1">
+                          <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground group-hover:text-primary">
+                            {product.name}
+                          </p>
+                          {product.isBundle ? (
+                            <Badge variant="secondary" className="shrink-0 px-1 py-0 text-[10px]">
+                              Bundle
+                            </Badge>
+                          ) : null}
+                        </div>
                         <p className="truncate font-mono text-[11px] text-muted-foreground">
                           {product.sku}
                           {product.barcode ? ` · ${product.barcode}` : ''}
@@ -847,6 +921,11 @@ export function PosPage() {
                               {item.sku} · <MoneyDisplay paisa={item.unitPricePaisa} /> /{' '}
                               {item.unitCode}
                             </span>
+                            {item.isBundle ? (
+                              <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                                Bundle
+                              </Badge>
+                            ) : null}
                             {item.appliedPriceListName ? (
                               <Badge variant="secondary" className="h-4 px-1 text-[10px]">
                                 {item.appliedPriceListName}
@@ -859,9 +938,14 @@ export function PosPage() {
                           <p className="text-sm font-semibold">
                             <MoneyDisplay paisa={computedLine?.lineTotalPaisa ?? item.unitPricePaisa} />
                           </p>
-                          {computedLine && computedLine.lineDiscountPaisa > 0 ? (
+                          {computedLine && computedLine.promoDiscountPaisa > 0 ? (
+                            <p className="text-[11px] text-primary">
+                              -<MoneyDisplay paisa={computedLine.promoDiscountPaisa} /> promo
+                            </p>
+                          ) : null}
+                          {computedLine && computedLine.manualLineDiscountPaisa > 0 ? (
                             <p className="text-[11px] text-emerald-700">
-                              -<MoneyDisplay paisa={computedLine.lineDiscountPaisa} /> disc
+                              -<MoneyDisplay paisa={computedLine.manualLineDiscountPaisa} /> disc
                             </p>
                           ) : null}
                         </div>
@@ -1025,11 +1109,41 @@ export function PosPage() {
               </div>
             </div>
 
+            {promoPreview && promoPreview.appliedPromotions.length > 0 ? (
+              <div
+                aria-label="Applied promotions"
+                className="space-y-1 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2 text-xs"
+              >
+                <div className="flex items-center justify-between font-semibold text-primary">
+                  <span className="flex items-center gap-1">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Applied Promotions
+                  </span>
+                  <span className="tabular-nums">
+                    -<MoneyDisplay paisa={promoPreview.totalPromoDiscountPaisa} />
+                  </span>
+                </div>
+                <div className="space-y-0.5 text-[11px] text-muted-foreground">
+                  {promoPreview.appliedPromotions.map((ap) => (
+                    <div key={ap.promotionId} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {ap.name}
+                        {ap.code ? ` (${ap.code})` : ''}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-foreground">
+                        -<MoneyDisplay paisa={ap.discountPaisa} />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             {discountExceedsCashierLimit ? (
               <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 <span>
-                  Discount ({totals?.effectiveDiscountPercent.toFixed(1)}%) exceeds cashier limit (
+                  Discount ({totals?.effectiveManualDiscountPercent.toFixed(1)}%) exceeds cashier limit (
                   {cashierMaxDiscountPercent}%). Manager PIN required at payment.
                 </span>
               </div>

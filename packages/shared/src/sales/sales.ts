@@ -167,6 +167,7 @@ export interface SaleLineCalculationInput {
   quantity: number;
   unitPricePaisa: number;
   vatRatePercent: number;
+  promoDiscountPaisa?: number;
   discountPaisa?: number;
   discountPercent?: number;
 }
@@ -181,6 +182,8 @@ export interface ComputedSaleLine {
   quantity: number;
   unitPricePaisa: number;
   grossPaisa: number;
+  promoDiscountPaisa: number;
+  manualLineDiscountPaisa: number;
   lineDiscountPaisa: number;
   netBeforeOrderDiscountPaisa: number;
   allocatedOrderDiscountPaisa: number;
@@ -193,6 +196,8 @@ export interface ComputedSaleLine {
 export interface SaleCalculationResult {
   lines: ComputedSaleLine[];
   subtotalPaisa: number;
+  totalPromoDiscountPaisa: number;
+  manualLineDiscountPaisa: number;
   lineDiscountPaisa: number;
   orderDiscountPaisa: number;
   totalDiscountPaisa: number;
@@ -200,6 +205,7 @@ export interface SaleCalculationResult {
   vatPaisa: number;
   totalPaisa: number;
   effectiveDiscountPercent: number;
+  effectiveManualDiscountPercent: number;
 }
 
 /**
@@ -223,28 +229,52 @@ export function calculateSaleTotals(input: SaleCalculationInput): SaleCalculatio
     }
 
     const grossPaisa = multiplyPaisaByQty(line.unitPricePaisa, line.quantity);
-    let lineDiscountPaisa = 0;
+    let promoDiscountPaisa = 0;
+    if (line.promoDiscountPaisa !== undefined) {
+      assertIntegerPaisa(line.promoDiscountPaisa, 'line promoDiscountPaisa');
+      if (line.promoDiscountPaisa < 0) {
+        throw new Error('line promoDiscountPaisa cannot be negative');
+      }
+      promoDiscountPaisa = Math.min(grossPaisa, line.promoDiscountPaisa);
+    }
+
+    const remainingAfterPromoPaisa = grossPaisa - promoDiscountPaisa;
+    let manualLineDiscountPaisa = 0;
 
     if (line.discountPaisa !== undefined) {
       assertIntegerPaisa(line.discountPaisa, 'line discountPaisa');
       if (line.discountPaisa < 0) {
         throw new Error('line discountPaisa cannot be negative');
       }
-      lineDiscountPaisa = Math.min(grossPaisa, line.discountPaisa);
+      manualLineDiscountPaisa = Math.min(remainingAfterPromoPaisa, line.discountPaisa);
     } else if (line.discountPercent !== undefined) {
-      lineDiscountPaisa = calculatePercentageDiscount(grossPaisa, line.discountPercent);
+      manualLineDiscountPaisa = calculatePercentageDiscount(
+        remainingAfterPromoPaisa,
+        line.discountPercent,
+      );
     }
 
+    const lineDiscountPaisa = promoDiscountPaisa + manualLineDiscountPaisa;
     const netBeforeOrderDiscountPaisa = grossPaisa - lineDiscountPaisa;
     return {
       ...line,
       grossPaisa,
+      promoDiscountPaisa,
+      manualLineDiscountPaisa,
       lineDiscountPaisa,
       netBeforeOrderDiscountPaisa,
     };
   });
 
   const subtotalPaisa = preliminaryLines.reduce((sum, l) => sum + l.grossPaisa, 0);
+  const totalPromoDiscountPaisa = preliminaryLines.reduce(
+    (sum, l) => sum + l.promoDiscountPaisa,
+    0,
+  );
+  const manualLineDiscountPaisa = preliminaryLines.reduce(
+    (sum, l) => sum + l.manualLineDiscountPaisa,
+    0,
+  );
   const totalLineDiscountPaisa = preliminaryLines.reduce((sum, l) => sum + l.lineDiscountPaisa, 0);
   const netAfterLineDiscounts = subtotalPaisa - totalLineDiscountPaisa;
 
@@ -295,6 +325,8 @@ export function calculateSaleTotals(input: SaleCalculationInput): SaleCalculatio
       quantity: line.quantity,
       unitPricePaisa: line.unitPricePaisa,
       grossPaisa: line.grossPaisa,
+      promoDiscountPaisa: line.promoDiscountPaisa,
+      manualLineDiscountPaisa: line.manualLineDiscountPaisa,
       lineDiscountPaisa: line.lineDiscountPaisa,
       netBeforeOrderDiscountPaisa: line.netBeforeOrderDiscountPaisa,
       allocatedOrderDiscountPaisa,
@@ -306,15 +338,20 @@ export function calculateSaleTotals(input: SaleCalculationInput): SaleCalculatio
   });
 
   const totalDiscountPaisa = totalLineDiscountPaisa + orderDiscountPaisa;
+  const totalManualDiscountPaisa = manualLineDiscountPaisa + orderDiscountPaisa;
   const taxableSubtotalPaisa = subtotalPaisa - totalDiscountPaisa;
   const vatPaisa = computedLines.reduce((sum, l) => sum + l.vatPaisa, 0);
   const totalPaisa = taxableSubtotalPaisa + vatPaisa;
   const effectiveDiscountPercent =
     subtotalPaisa > 0 ? Number(((totalDiscountPaisa / subtotalPaisa) * 100).toFixed(4)) : 0;
+  const effectiveManualDiscountPercent =
+    subtotalPaisa > 0 ? Number(((totalManualDiscountPaisa / subtotalPaisa) * 100).toFixed(4)) : 0;
 
   return {
     lines: computedLines,
     subtotalPaisa,
+    totalPromoDiscountPaisa,
+    manualLineDiscountPaisa,
     lineDiscountPaisa: totalLineDiscountPaisa,
     orderDiscountPaisa,
     totalDiscountPaisa,
@@ -322,6 +359,7 @@ export function calculateSaleTotals(input: SaleCalculationInput): SaleCalculatio
     vatPaisa,
     totalPaisa,
     effectiveDiscountPercent,
+    effectiveManualDiscountPercent,
   };
 }
 

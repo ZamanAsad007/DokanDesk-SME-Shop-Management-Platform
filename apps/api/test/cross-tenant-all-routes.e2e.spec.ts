@@ -51,6 +51,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     quotationId: '',
     salesOrderId: '',
     challanId: '',
+    promotionId: '',
+    bundleId: '',
   };
 
   beforeAll(async () => {
@@ -312,6 +314,32 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       .send({ items: [{ salesOrderItemId: soItemId, quantity: 2 }] });
     expect(dcRes.status).toBe(201);
     alphaIds.challanId = dcRes.body.data.id;
+
+    // Seed Promotions & Bundles for Alpha
+    const promoRes = await request(server)
+      .post('/api/v1/promotions')
+      .set(harness.alpha.authHeaders)
+      .send({
+        name: 'Alpha Secret Promo',
+        type: 'PERCENTAGE_OFF',
+        scope: 'CART',
+        conditions: { discountPercent: 10 },
+      });
+    expect(promoRes.status).toBe(201);
+    alphaIds.promotionId = promoRes.body.data.id;
+
+    const bundleRes = await request(server)
+      .post('/api/v1/bundles')
+      .set(harness.alpha.authHeaders)
+      .send({
+        name: 'Alpha Secret Bundle',
+        sku: `XT-BND-${Date.now()}`,
+        unitId: alphaIds.unitId,
+        sellingPricePaisa: 14000,
+        items: [{ componentProductId: alphaIds.productId, quantity: 2 }],
+      });
+    expect(bundleRes.status).toBe(201);
+    alphaIds.bundleId = bundleRes.body.data.id;
   });
 
   afterAll(async () => {
@@ -434,6 +462,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/b2b/orders/${alphaIds.salesOrderId}/pdf`,
       `/api/v1/b2b/challans/${alphaIds.challanId}`,
       `/api/v1/b2b/challans/${alphaIds.challanId}/pdf`,
+      `/api/v1/promotions/${alphaIds.promotionId}`,
+      `/api/v1/bundles/${alphaIds.bundleId}`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
@@ -458,6 +488,9 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/reports/dashboard',
       '/api/v1/reports/sales/by-day',
       '/api/v1/reports/sales/by-product',
+      '/api/v1/reports/promotions/performance',
+      '/api/v1/promotions',
+      '/api/v1/bundles',
       '/api/v1/reports/inventory/stock-valuation',
       '/api/v1/accounts/cash-book',
       '/api/v1/accounts/day-book',

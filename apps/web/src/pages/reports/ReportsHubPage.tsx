@@ -155,6 +155,8 @@ export function ReportsHubPage() {
             page: 1,
             limit: 50,
           });
+        case ReportType.PROMOTION_PERFORMANCE:
+          return reportsApi.getPromotionPerformance(dateRange);
         default:
           return null;
       }

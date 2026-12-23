@@ -442,6 +442,43 @@ export class ReportExportRendererService {
         };
       }
 
+      case ReportType.PROMOTION_PERFORMANCE: {
+        const items: any[] = data.items ?? [];
+        const s = data.summary ?? {};
+        return {
+          title: 'Promotion Performance Report',
+          subtitle: `Generated: ${nowStr} UTC`,
+          summaryPairs: [
+            ['Promotions', String(s.totalPromotions ?? items.length)],
+            ['Redemptions', String(s.totalRedemptions ?? 0)],
+            ['Discount Given', money(s.totalDiscountGivenPaisa ?? 0)],
+            ['Promo Net Sales', money(s.totalPromoNetSalesPaisa ?? 0)],
+          ],
+          headers: [
+            'Promotion',
+            'Code',
+            'Type',
+            'Scope',
+            'Redemptions',
+            'Discount Given (Paisa)',
+            'Promo Gross Sales (Paisa)',
+            'Promo Net Sales (Paisa)',
+            'Incremental Lift (Paisa)',
+          ],
+          rows: items.map((r) => [
+            r.name,
+            r.code ?? '',
+            r.type,
+            r.scope,
+            r.redemptionsCount,
+            r.discountGivenPaisa,
+            r.promoGrossSalesPaisa,
+            r.promoNetSalesPaisa,
+            r.incrementalLiftPaisa,
+          ]),
+        };
+      }
+
       case ReportType.CASH_BOOK:
       default: {
         const entries: any[] = data.entries ?? [];

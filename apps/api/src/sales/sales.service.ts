@@ -14,6 +14,7 @@ import {
   AccountTransactionType,
   CustomerLedgerEntryType,
   Prisma,
+  PromotionRedemptionStatus,
   SalePaymentMethod,
   SaleStatus,
   ShiftCashMovementType,
@@ -24,6 +25,7 @@ import { PrismaService } from '../common/prisma/prisma.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
+import { PromotionsService } from '../promotions/promotions.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
   ApiErrorCode,
@@ -73,6 +75,7 @@ export class SalesService {
     @Inject(CustomersService) private readonly customersService: CustomersService,
     @Inject(SaleInvoicePdfService) private readonly saleInvoicePdfService: SaleInvoicePdfService,
     @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
+    @Optional() @Inject(PromotionsService) private readonly promotionsService?: PromotionsService,
   ) {}
 
   // ================= 1. CHECKOUT (TRANSACTIONAL) =================
@@ -172,7 +175,7 @@ export class SalesService {
           }
         }
 
-        // 4. Load & validate products/variants and compute server-side pricing (with customer group tiers)
+        // 4. Load & validate products/variants and compute server-side pricing (with customer group tiers + promotions)
         const pricedLines = await this.loadAndPriceItems(
           tx,
           tenantId,
@@ -181,11 +184,30 @@ export class SalesService {
           resolvedCustomer?.customer_group_id ?? null,
         );
 
+        const saleNow = new Date();
+        const promoEval = this.promotionsService
+          ? await this.promotionsService.evaluateAndLockCheckoutPromotions(tx, {
+              tenantId,
+              customerId: dto.customerId ?? null,
+              customerGroupId: resolvedCustomer?.customer_group_id ?? null,
+              lines: pricedLines.map((l) => ({
+                productId: l.productId,
+                variantId: l.variantId,
+                categoryId: l.categoryId,
+                brandId: l.brandId,
+                quantity: l.quantity,
+                unitPricePaisa: l.unitPricePaisa,
+              })),
+              asOf: saleNow,
+            })
+          : null;
+
         const totals = calculateSaleTotals({
-          lines: pricedLines.map((l) => ({
+          lines: pricedLines.map((l, idx) => ({
             quantity: l.quantity,
             unitPricePaisa: l.unitPricePaisa,
             vatRatePercent: l.vatRatePercent,
+            promoDiscountPaisa: promoEval?.lines[idx]?.promoDiscountPaisa ?? 0,
             discountPaisa: l.inputDiscountPaisa,
             discountPercent: l.inputDiscountPercent,
           })),
@@ -193,7 +215,7 @@ export class SalesService {
           orderDiscountPercent: dto.orderDiscountPercent,
         });
 
-        // 5. Check discount limit & optional manager PIN override
+        // 5. Check manual discount limit & optional manager PIN override
         let discountApprovedBy: string | null = null;
         const canOverrideDiscount = hasPermission(
           user.role as Role,
@@ -201,11 +223,11 @@ export class SalesService {
         );
         const maxDiscountPercent = Number(tenant.cashier_max_discount_percent);
 
-        if (!canOverrideDiscount && totals.effectiveDiscountPercent > maxDiscountPercent) {
+        if (!canOverrideDiscount && totals.effectiveManualDiscountPercent > maxDiscountPercent) {
           if (!dto.managerPin) {
             throw new ForbiddenException({
               code: ApiErrorCode.FORBIDDEN,
-              message: `Discount (${totals.effectiveDiscountPercent}%) exceeds cashier limit (${maxDiscountPercent}%); Manager PIN required`,
+              message: `Discount (${totals.effectiveManualDiscountPercent}%) exceeds cashier limit (${maxDiscountPercent}%); Manager PIN required`,
             });
           }
           const approver = await this.verifyManagerPin(tx, tenantId, dto.managerPin);
@@ -237,7 +259,6 @@ export class SalesService {
           resolvedCustomer?.credit_terms_days ??
           resolvedCustomer?.customer_group?.default_credit_terms_days ??
           0;
-        const saleNow = new Date();
         const dueDate =
           effectiveCreditTermsDays > 0
             ? calculateCreditTermsDueDate(saleNow, effectiveCreditTermsDays)
@@ -292,12 +313,17 @@ export class SalesService {
             subtotal_paisa: BigInt(totals.subtotalPaisa),
             line_discount_paisa: BigInt(totals.lineDiscountPaisa),
             order_discount_paisa: BigInt(totals.orderDiscountPaisa),
+            promo_discount_paisa: BigInt(totals.totalPromoDiscountPaisa),
             discount_paisa: BigInt(totals.totalDiscountPaisa),
             vat_paisa: BigInt(totals.vatPaisa),
             total_paisa: BigInt(totals.totalPaisa),
             paid_paisa: BigInt(paymentCheck.paidNonDuePaisa),
             due_paisa: BigInt(paymentCheck.duePaisa),
             change_paisa: BigInt(changePaisa),
+            applied_promotions:
+              promoEval && promoEval.appliedPromotions.length > 0
+                ? (promoEval.appliedPromotions as unknown as Prisma.InputJsonValue)
+                : Prisma.JsonNull,
             notes: dto.notes ?? null,
             discount_approved_by: discountApprovedBy,
           },
@@ -320,25 +346,71 @@ export class SalesService {
               unit_price_paisa: BigInt(line.unitPricePaisa),
               unit_cost_paisa: BigInt(line.unitCostPaisa),
               gross_paisa: BigInt(computed.grossPaisa),
+              promo_discount_paisa: BigInt(computed.promoDiscountPaisa),
               discount_paisa: BigInt(lineDiscount),
               vat_rate_percent: new Prisma.Decimal(line.vatRatePercent),
               vat_paisa: BigInt(computed.vatPaisa),
               total_paisa: BigInt(computed.lineTotalPaisa),
+              is_bundle: line.isBundle,
+              bundle_components:
+                line.isBundle && line.bundleComponents.length > 0
+                  ? (line.bundleComponents as unknown as Prisma.InputJsonValue)
+                  : Prisma.JsonNull,
             },
           });
 
-          await this.inventoryService.recordMovementInternal(tx, {
-            tenantId,
-            branchId: branch.id,
-            productId: line.productId,
-            type: StockMovementType.SALE,
-            quantity: -line.quantity,
-            unitCostPaisa: line.unitCostPaisa,
-            referenceType: 'SALE',
-            referenceId: sale.id,
-            notes: `POS Sale ${invoiceNumber}`,
-            userId: user.sub,
-          });
+          if (line.isBundle && line.bundleComponents.length > 0) {
+            for (const comp of line.bundleComponents) {
+              const componentDeduction = Number((line.quantity * comp.componentQty).toFixed(3));
+              await this.inventoryService.recordMovementInternal(tx, {
+                tenantId,
+                branchId: branch.id,
+                productId: comp.productId,
+                type: StockMovementType.SALE,
+                quantity: -componentDeduction,
+                unitCostPaisa: comp.unitCostPaisa,
+                referenceType: 'SALE',
+                referenceId: sale.id,
+                notes: `POS Sale ${invoiceNumber} (Bundle: ${line.productName})`,
+                userId: user.sub,
+              });
+            }
+          } else {
+            await this.inventoryService.recordMovementInternal(tx, {
+              tenantId,
+              branchId: branch.id,
+              productId: line.productId,
+              type: StockMovementType.SALE,
+              quantity: -line.quantity,
+              unitCostPaisa: line.unitCostPaisa,
+              referenceType: 'SALE',
+              referenceId: sale.id,
+              notes: `POS Sale ${invoiceNumber}`,
+              userId: user.sub,
+            });
+          }
+        }
+
+        // Record promotion redemptions & increment counters atomically
+        if (promoEval && promoEval.appliedPromotions.length > 0) {
+          for (const applied of promoEval.appliedPromotions) {
+            await tx.promotionRedemption.create({
+              data: {
+                tenant_id: tenantId,
+                promotion_id: applied.promotionId,
+                sale_id: sale.id,
+                customer_id: dto.customerId ?? null,
+                discount_paisa: BigInt(applied.discountPaisa),
+                sale_subtotal_paisa: BigInt(totals.subtotalPaisa),
+                sale_total_paisa: BigInt(totals.totalPaisa),
+                status: PromotionRedemptionStatus.APPLIED,
+              },
+            });
+            await tx.promotion.update({
+              where: { id: applied.promotionId },
+              data: { redemption_count: { increment: 1 } },
+            });
+          }
         }
 
         for (const p of dto.payments) {
@@ -781,19 +853,46 @@ export class SalesService {
           },
         });
 
-        // Put returned stock back into inventory
-        await this.inventoryService.recordMovementInternal(tx, {
-          tenantId,
-          branchId: sale.branch_id,
-          productId: rItem.saleItem.product_id,
-          type: StockMovementType.SALE_RETURN,
-          quantity: rItem.returnQty,
-          unitCostPaisa: Number(rItem.saleItem.unit_cost_paisa),
-          referenceType: 'SALE_RETURN',
-          referenceId: saleReturn.id,
-          notes: `Sale return ${returnNumber} for ${sale.invoice_number}`,
-          userId: user.sub,
-        });
+        // Put returned stock back into inventory (expanding bundle components if bundle)
+        const returnBundleComponents =
+          rItem.saleItem.is_bundle && Array.isArray(rItem.saleItem.bundle_components)
+            ? (rItem.saleItem.bundle_components as Array<{
+                productId: string;
+                componentQty: number;
+                unitCostPaisa: number;
+              }>)
+            : [];
+
+        if (returnBundleComponents.length > 0) {
+          for (const comp of returnBundleComponents) {
+            const restoredQty = Number((rItem.returnQty * comp.componentQty).toFixed(3));
+            await this.inventoryService.recordMovementInternal(tx, {
+              tenantId,
+              branchId: sale.branch_id,
+              productId: comp.productId,
+              type: StockMovementType.SALE_RETURN,
+              quantity: restoredQty,
+              unitCostPaisa: comp.unitCostPaisa,
+              referenceType: 'SALE_RETURN',
+              referenceId: saleReturn.id,
+              notes: `Sale return ${returnNumber} for ${sale.invoice_number} (Bundle: ${rItem.saleItem.product_name})`,
+              userId: user.sub,
+            });
+          }
+        } else {
+          await this.inventoryService.recordMovementInternal(tx, {
+            tenantId,
+            branchId: sale.branch_id,
+            productId: rItem.saleItem.product_id,
+            type: StockMovementType.SALE_RETURN,
+            quantity: rItem.returnQty,
+            unitCostPaisa: Number(rItem.saleItem.unit_cost_paisa),
+            referenceType: 'SALE_RETURN',
+            referenceId: saleReturn.id,
+            notes: `Sale return ${returnNumber} for ${sale.invoice_number}`,
+            userId: user.sub,
+          });
+        }
       }
 
       if (dueReversedPaisa > 0 && sale.customer_id) {
@@ -920,20 +1019,77 @@ export class SalesService {
       // Verify Manager PIN against active OWNER / MANAGER users in this tenant
       const approver = await this.verifyManagerPin(tx, tenantId, dto.managerPin);
 
-      // Restore sold stock
+      // Restore sold stock (expanding bundle components if bundle)
       for (const item of sale.items) {
-        await this.inventoryService.recordMovementInternal(tx, {
-          tenantId,
-          branchId: sale.branch_id,
-          productId: item.product_id,
-          type: StockMovementType.SALE_RETURN,
-          quantity: Number(item.quantity),
-          unitCostPaisa: Number(item.unit_cost_paisa),
-          referenceType: 'SALE_VOID',
-          referenceId: sale.id,
-          notes: `Void reversal for ${sale.invoice_number}: ${dto.reason}`,
-          userId: user.sub,
+        const voidBundleComponents =
+          item.is_bundle && Array.isArray(item.bundle_components)
+            ? (item.bundle_components as Array<{
+                productId: string;
+                componentQty: number;
+                unitCostPaisa: number;
+              }>)
+            : [];
+
+        if (voidBundleComponents.length > 0) {
+          for (const comp of voidBundleComponents) {
+            const restoredQty = Number((Number(item.quantity) * comp.componentQty).toFixed(3));
+            await this.inventoryService.recordMovementInternal(tx, {
+              tenantId,
+              branchId: sale.branch_id,
+              productId: comp.productId,
+              type: StockMovementType.SALE_RETURN,
+              quantity: restoredQty,
+              unitCostPaisa: comp.unitCostPaisa,
+              referenceType: 'SALE_VOID',
+              referenceId: sale.id,
+              notes: `Void reversal for ${sale.invoice_number} (Bundle: ${item.product_name}): ${dto.reason}`,
+              userId: user.sub,
+            });
+          }
+        } else {
+          await this.inventoryService.recordMovementInternal(tx, {
+            tenantId,
+            branchId: sale.branch_id,
+            productId: item.product_id,
+            type: StockMovementType.SALE_RETURN,
+            quantity: Number(item.quantity),
+            unitCostPaisa: Number(item.unit_cost_paisa),
+            referenceType: 'SALE_VOID',
+            referenceId: sale.id,
+            notes: `Void reversal for ${sale.invoice_number}: ${dto.reason}`,
+            userId: user.sub,
+          });
+        }
+      }
+
+      // Void promotion redemptions on this sale so usage/customer limits are released
+      const appliedRedemptions = await tx.promotionRedemption.findMany({
+        where: {
+          tenant_id: tenantId,
+          sale_id: sale.id,
+          status: PromotionRedemptionStatus.APPLIED,
+        },
+        select: { id: true, promotion_id: true },
+      });
+      if (appliedRedemptions.length > 0) {
+        await tx.promotionRedemption.updateMany({
+          where: {
+            tenant_id: tenantId,
+            sale_id: sale.id,
+            status: PromotionRedemptionStatus.APPLIED,
+          },
+          data: {
+            status: PromotionRedemptionStatus.VOIDED,
+            voided_at: new Date(),
+          },
         });
+        for (const r of appliedRedemptions) {
+          await tx.$executeRaw`
+            UPDATE promotions
+            SET redemption_count = GREATEST(0, redemption_count - 1)
+            WHERE id = ${r.promotion_id}::uuid AND tenant_id = ${tenantId}::uuid
+          `;
+        }
       }
 
       // Reverse any customer due posted by this sale
@@ -1311,10 +1467,31 @@ export class SalesService {
         id: true,
         name: true,
         sku: true,
+        category_id: true,
+        brand_id: true,
         cost_price: true,
         selling_price: true,
         vat_rate_percent: true,
         reorder_level: true,
+        is_bundle: true,
+        bundle: {
+          include: {
+            items: {
+              include: {
+                component_product: {
+                  select: {
+                    id: true,
+                    name: true,
+                    sku: true,
+                    cost_price: true,
+                    reorder_level: true,
+                    is_active: true,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     });
 
@@ -1424,13 +1601,43 @@ export class SalesService {
       });
 
       const unitPricePaisa = resolvedPrice.unitPricePaisa;
-      const unitCostPaisa = Number(variant?.cost_price ?? product.cost_price);
+
+      const bundleComponents =
+        product.is_bundle && product.bundle
+          ? product.bundle.items.map((bi) => {
+              if (!bi.component_product.is_active) {
+                throw new BadRequestException({
+                  code: ApiErrorCode.BAD_REQUEST,
+                  message: `Bundle '${product.name}' contains inactive component '${bi.component_product.name}'`,
+                });
+              }
+              return {
+                productId: bi.component_product.id,
+                productName: bi.component_product.name,
+                sku: bi.component_product.sku,
+                componentQty: Number(bi.quantity),
+                unitCostPaisa: Number(bi.component_product.cost_price),
+                reorderLevel: bi.component_product.reorder_level,
+              };
+            })
+          : [];
+
+      const unitCostPaisa =
+        product.is_bundle && bundleComponents.length > 0
+          ? bundleComponents.reduce(
+              (sum, comp) => sum + Math.round(comp.unitCostPaisa * comp.componentQty),
+              0,
+            )
+          : Number(variant?.cost_price ?? product.cost_price);
+
       const productVat = Number(product.vat_rate_percent);
       const vatRatePercent = productVat > 0 ? productVat : tenantVatPercent;
 
       return {
         productId: product.id,
         variantId: variant?.id ?? null,
+        categoryId: product.category_id,
+        brandId: product.brand_id,
         productName: variant ? `${product.name} (${variant.name})` : product.name,
         sku: variant?.sku ?? product.sku,
         reorderLevel: product.reorder_level,
@@ -1440,6 +1647,8 @@ export class SalesService {
         vatRatePercent,
         inputDiscountPaisa: item.discountPaisa,
         inputDiscountPercent: item.discountPercent,
+        isBundle: product.is_bundle && bundleComponents.length > 0,
+        bundleComponents,
       };
     });
   }
@@ -1448,17 +1657,38 @@ export class SalesService {
     tx: Prisma.TransactionClient,
     tenantId: string,
     branchId: string,
-    pricedLines: Array<{ productId: string; quantity: number; reorderLevel: Prisma.Decimal }>,
+    pricedLines: Array<{
+      productId: string;
+      quantity: number;
+      reorderLevel: Prisma.Decimal;
+      isBundle: boolean;
+      bundleComponents: Array<{
+        productId: string;
+        componentQty: number;
+        reorderLevel: Prisma.Decimal;
+      }>;
+    }>,
     allowNegativeStock: boolean,
   ) {
-    // Aggregate quantities per productId and sort ascending by productId for deadlock-free locking
+    // Aggregate quantities per physical stock productId (expanding bundles into components)
+    // and sort ascending by productId for deadlock-free locking
     const qtyByProduct = new Map<string, { qty: number; reorderLevel: Prisma.Decimal }>();
     for (const line of pricedLines) {
-      const existing = qtyByProduct.get(line.productId);
-      qtyByProduct.set(line.productId, {
-        qty: (existing?.qty ?? 0) + line.quantity,
-        reorderLevel: line.reorderLevel,
-      });
+      if (line.isBundle && line.bundleComponents.length > 0) {
+        for (const comp of line.bundleComponents) {
+          const existing = qtyByProduct.get(comp.productId);
+          qtyByProduct.set(comp.productId, {
+            qty: Number(((existing?.qty ?? 0) + line.quantity * comp.componentQty).toFixed(3)),
+            reorderLevel: comp.reorderLevel,
+          });
+        }
+      } else {
+        const existing = qtyByProduct.get(line.productId);
+        qtyByProduct.set(line.productId, {
+          qty: Number(((existing?.qty ?? 0) + line.quantity).toFixed(3)),
+          reorderLevel: line.reorderLevel,
+        });
+      }
     }
 
     const sortedProductIds = [...qtyByProduct.keys()].sort();
