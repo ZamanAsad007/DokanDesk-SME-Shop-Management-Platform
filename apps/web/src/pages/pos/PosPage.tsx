@@ -19,6 +19,7 @@ import {
   Percent,
   PlayCircle,
   Plus,
+  QrCode,
   Search,
   ShoppingCart,
   Sparkles,
@@ -63,6 +64,7 @@ import { OpenShiftDialog } from '@/components/pos/OpenShiftDialog';
 import { HoldCartDialog, HeldCartsListDialog } from '@/components/pos/HeldCartsDialog';
 import { PaymentModal } from '@/components/pos/PaymentModal';
 import { ReceiptModal } from '@/components/pos/ReceiptModal';
+import { SerialPickerDialog } from '@/components/pos/SerialPickerDialog';
 
 export function PosPage() {
   const { i18n } = useTranslation();
@@ -105,6 +107,7 @@ export function PosPage() {
           p: i.productId,
           q: i.quantity,
           d: i.discount,
+          s: i.serialNumbers ?? [],
         })),
         orderDiscount,
       }),
@@ -243,6 +246,7 @@ export function PosPage() {
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [completedSale, setCompletedSale] = useState<SaleDetail | null>(null);
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [serialPickerProductId, setSerialPickerProductId] = useState<string | null>(null);
 
   const anyModalOpen =
     shortcutsOpen ||
@@ -251,7 +255,8 @@ export function PosPage() {
     heldListOpen ||
     shiftDialogOpen ||
     paymentModalOpen ||
-    receiptModalOpen;
+    receiptModalOpen ||
+    Boolean(serialPickerProductId);
 
   const focusSearchInput = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -373,7 +378,11 @@ export function PosPage() {
         }
       }
       setCartItems((prev) => upsertProductInCart(prev, product, 1));
-      focusSearchInput();
+      if (product.isSerialTracked) {
+        setSerialPickerProductId(product.id);
+      } else {
+        focusSearchInput();
+      }
     },
     [allowNegativeStock, canViewInventory, stockByProduct, cartItems, focusSearchInput],
   );
@@ -424,11 +433,17 @@ export function PosPage() {
       return;
     }
     setCartItems((prev) =>
-      prev.map((item) =>
-        item.productId === productId
-          ? { ...item, quantity: Number(nextQty.toFixed(3)) }
-          : item,
-      ),
+      prev.map((item) => {
+        if (item.productId !== productId) return item;
+        const normalizedQty = item.isSerialTracked
+          ? Math.max(1, Math.round(nextQty))
+          : Number(nextQty.toFixed(3));
+        const trimmedSerials =
+          item.serialNumbers && item.serialNumbers.length > normalizedQty
+            ? item.serialNumbers.slice(0, normalizedQty)
+            : item.serialNumbers;
+        return { ...item, quantity: normalizedQty, serialNumbers: trimmedSerials };
+      }),
     );
   };
 
@@ -466,8 +481,18 @@ export function PosPage() {
       toast.error('Add at least one item to the cart before checkout');
       return;
     }
+    const missingSerialItem = cartItems.find(
+      (i) => i.isSerialTracked && (i.serialNumbers?.length ?? 0) !== i.quantity,
+    );
+    if (missingSerialItem) {
+      toast.error(
+        `Select ${missingSerialItem.quantity} serial/IMEI number(s) for ${missingSerialItem.name}`,
+      );
+      setSerialPickerProductId(missingSerialItem.productId);
+      return;
+    }
     setPaymentModalOpen(true);
-  }, [activeBranchId, cartItems.length]);
+  }, [activeBranchId, cartItems]);
 
   // Global POS keyboard shortcuts
   useEffect(() => {
@@ -559,6 +584,11 @@ export function PosPage() {
     setIdempotencyKey(generateIdempotencyKey());
     focusSearchInput();
   };
+
+  const serialPickerItem = useMemo(
+    () => cartItems.find((i) => i.productId === serialPickerProductId) ?? null,
+    [cartItems, serialPickerProductId],
+  );
 
   const currentShift = currentShiftQuery.data;
   const heldCartsCount = heldCartsCountQuery.data?.meta?.total ?? heldCartsCountQuery.data?.data.length ?? 0;
@@ -788,6 +818,11 @@ export function PosPage() {
                               Bundle
                             </Badge>
                           ) : null}
+                          {product.isSerialTracked ? (
+                            <Badge variant="outline" className="shrink-0 px-1 py-0 text-[10px]">
+                              Serial
+                            </Badge>
+                          ) : null}
                         </div>
                         <p className="truncate font-mono text-[11px] text-muted-foreground">
                           {product.sku}
@@ -931,7 +966,32 @@ export function PosPage() {
                                 {item.appliedPriceListName}
                               </Badge>
                             ) : null}
+                            {item.isSerialTracked ? (
+                              <button
+                                type="button"
+                                onClick={() => setSerialPickerProductId(item.productId)}
+                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                  (item.serialNumbers?.length ?? 0) === item.quantity
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                    : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
+                                }`}
+                              >
+                                <QrCode className="h-2.5 w-2.5" />
+                                Serials {item.serialNumbers?.length ?? 0}/{item.quantity}
+                              </button>
+                            ) : null}
                           </div>
+                          {item.isSerialTracked &&
+                          item.serialNumbers &&
+                          item.serialNumbers.length > 0 ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {item.serialNumbers.map((sn) => (
+                                <Badge key={sn} variant="outline" className="font-mono text-[10px]">
+                                  {sn}
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
 
                         <div className="text-right">
@@ -1277,6 +1337,32 @@ export function PosPage() {
         sale={completedSale}
         onStartNewSale={handleStartNewSale}
       />
+
+      {activeBranchId && serialPickerItem ? (
+        <SerialPickerDialog
+          open={Boolean(serialPickerItem)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setSerialPickerProductId(null);
+              focusSearchInput();
+            }
+          }}
+          branchId={activeBranchId}
+          productId={serialPickerItem.productId}
+          productName={serialPickerItem.name}
+          requiredQty={Math.max(1, Math.round(serialPickerItem.quantity))}
+          selectedSerials={serialPickerItem.serialNumbers ?? []}
+          onConfirm={(serials) => {
+            setCartItems((prev) =>
+              prev.map((i) =>
+                i.productId === serialPickerItem.productId
+                  ? { ...i, serialNumbers: serials }
+                  : i,
+              ),
+            );
+          }}
+        />
+      ) : null}
     </div>
   );
 }

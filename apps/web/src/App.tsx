@@ -17,6 +17,7 @@ import { CsvImportPage } from '@/pages/catalog/CsvImportPage';
 import { InventoryLevelsPage } from '@/pages/inventory/InventoryLevelsPage';
 import { InventoryMovementsPage } from '@/pages/inventory/InventoryMovementsPage';
 import { InventoryOperationsPage } from '@/pages/inventory/InventoryOperationsPage';
+import { SerialsPage } from '@/pages/inventory/SerialsPage';
 import { ShopSettingsPage } from '@/pages/settings/ShopSettingsPage';
 import { UsersSettingsPage } from '@/pages/settings/UsersSettingsPage';
 import { BranchesSettingsPage } from '@/pages/settings/BranchesSettingsPage';
@@ -47,6 +48,7 @@ import { DeliveryChallansPage } from '@/pages/b2b/DeliveryChallansPage';
 import { PublicQuotationPage } from '@/pages/b2b/PublicQuotationPage';
 import { PromotionsPage } from '@/pages/promotions/PromotionsPage';
 import { BundlesPage } from '@/pages/promotions/BundlesPage';
+import { WarrantyDeskPage } from '@/pages/warranty/WarrantyDeskPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -146,6 +148,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.SALES_SHIFT_MANAGE]}>
               <ShiftsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/warranty"
+          element={
+            <ProtectedRoute anyPermission={[Permission.WARRANTY_VIEW, Permission.WARRANTY_MANAGE]}>
+              <WarrantyDeskPage />
             </ProtectedRoute>
           }
         />
@@ -334,6 +344,14 @@ export function AppRoutes() {
               ]}
             >
               <InventoryOperationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/inventory/serials"
+          element={
+            <ProtectedRoute anyPermission={[Permission.INVENTORY_VIEW]}>
+              <SerialsPage />
             </ProtectedRoute>
           }
         />

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { offsetPaginationSchema } from '../schemas/common.js';
+import { serialNumberSchema } from '../warranty/warranty.js';
 import {
   assertIntegerPaisa,
   calculatePercentageDiscount,
@@ -46,6 +47,7 @@ export const checkoutItemSchema = z
     quantity: z.coerce.number().positive('Quantity must be greater than 0'),
     discountPaisa: z.coerce.number().int().nonnegative().optional(),
     discountPercent: z.coerce.number().min(0).max(100).optional(),
+    serialNumbers: z.array(serialNumberSchema).optional(),
   })
   .refine((data) => !(data.discountPaisa !== undefined && data.discountPercent !== undefined), {
     message: 'Specify either discountPaisa or discountPercent per line item, not both',
@@ -117,6 +119,7 @@ export type HeldCartQueryInput = z.infer<typeof heldCartQuerySchema>;
 export const saleReturnItemInputSchema = z.object({
   saleItemId: z.string().uuid('Invalid sale item ID'),
   quantity: z.coerce.number().positive('Return quantity must be greater than 0'),
+  serialNumbers: z.array(serialNumberSchema).optional(),
 });
 export type SaleReturnItemInput = z.infer<typeof saleReturnItemInputSchema>;
 

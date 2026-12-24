@@ -25,6 +25,12 @@ const csvRowSchema = z.object({
   reorder_level: z.coerce.number().nonnegative().default(0),
   category_name: z.string().trim().optional(),
   brand_name: z.string().trim().optional(),
+  is_serial_tracked: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v?.toLowerCase() === 'true'),
+  warranty_months: z.coerce.number().int().min(0).max(120).optional().default(0),
 });
 
 @Injectable()
@@ -212,6 +218,8 @@ export class CsvCatalogService {
               selling_price: sellingPricePaisa,
               vat_rate_percent: item.vat_rate,
               reorder_level: item.reorder_level,
+              is_serial_tracked: item.is_serial_tracked,
+              warranty_months: item.warranty_months,
             },
             update: {
               name: item.name,
@@ -223,6 +231,12 @@ export class CsvCatalogService {
               selling_price: sellingPricePaisa,
               vat_rate_percent: item.vat_rate,
               reorder_level: item.reorder_level,
+              ...(rowData['is_serial_tracked'] !== undefined
+                ? { is_serial_tracked: item.is_serial_tracked }
+                : {}),
+              ...(rowData['warranty_months'] !== undefined
+                ? { warranty_months: item.warranty_months }
+                : {}),
             },
           });
 
@@ -279,6 +293,8 @@ export class CsvCatalogService {
       'reorder_level',
       'category_name',
       'brand_name',
+      'is_serial_tracked',
+      'warranty_months',
       'is_active',
     ];
 
@@ -299,6 +315,8 @@ export class CsvCatalogService {
         Number(p.reorder_level).toFixed(2),
         `"${p.category?.name || ''}"`,
         `"${p.brand?.name || ''}"`,
+        p.is_serial_tracked ? 'true' : 'false',
+        String(p.warranty_months),
         p.is_active ? 'true' : 'false',
       ];
 

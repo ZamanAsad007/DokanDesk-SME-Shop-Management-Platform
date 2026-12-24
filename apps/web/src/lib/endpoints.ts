@@ -4,6 +4,7 @@ import type {
   AuditLogItem,
   AuthResponse,
   AuthTokens,
+  AvailableSerialItem,
   Branch,
   Brand,
   BundleAvailabilityItem,
@@ -36,6 +37,7 @@ import type {
   ProductBundleRecord,
   ProductDetail,
   ProductListItem,
+  ProductSerialRecord,
   PromotionPerformanceResponse,
   PromotionPreviewResponse,
   PromotionRecord,
@@ -57,6 +59,7 @@ import type {
   SalesByDayResponse,
   SalesByProductResponse,
   SalesOrder,
+  SerialNumberStatus,
   ShiftCashMovement,
   ShiftReportItem,
   ShiftSummary,
@@ -81,6 +84,8 @@ import type {
   TenantSettings,
   Unit,
   VatSummaryResponse,
+  WarrantyClaimRecord,
+  WarrantyClaimStatus,
 } from './types';
 import type {
   AccountTransactionDirection,
@@ -278,6 +283,7 @@ export const catalogApi = {
     search?: string;
     categoryId?: string;
     brandId?: string;
+    isSerialTracked?: boolean;
     isActive?: boolean;
     page?: number;
     limit?: number;
@@ -301,6 +307,9 @@ export const catalogApi = {
     mrpPaisa?: number;
     vatRatePercent?: number;
     reorderLevel?: number;
+    isSerialTracked?: boolean;
+    warrantyMonths?: number;
+    warrantyTerms?: string | null;
     isActive?: boolean;
   }) => apiRequest<ProductDetail>('/catalog/products', { method: 'POST', body: data }),
 
@@ -319,6 +328,9 @@ export const catalogApi = {
       mrpPaisa?: number | null;
       vatRatePercent?: number;
       reorderLevel?: number;
+      isSerialTracked?: boolean;
+      warrantyMonths?: number;
+      warrantyTerms?: string | null;
       isActive?: boolean;
       priceChangeReason?: string;
     },
@@ -426,6 +438,44 @@ export const inventoryApi = {
 
   receiveTransfer: (id: string) =>
     apiRequest<StockTransferItem>(`/inventory/transfers/${id}/receive`, { method: 'POST' }),
+
+  listSerials: (
+    query: {
+      branchId?: string;
+      productId?: string;
+      status?: SerialNumberStatus;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: ProductSerialRecord[]; meta: PaginationMeta }>('/inventory/serials', {
+      query,
+    }),
+
+  listAvailableSerials: (query: {
+    branchId: string;
+    productId: string;
+    search?: string;
+    limit?: number;
+  }) =>
+    apiRequest<{ items: AvailableSerialItem[] }>('/inventory/serials/available', {
+      query,
+    }),
+
+  getSerialById: (id: string) => apiRequest<ProductSerialRecord>(`/inventory/serials/${id}`),
+
+  intakeSerials: (data: {
+    branchId: string;
+    productId: string;
+    serialNumbers: string[];
+    unitCostPaisa?: number;
+    notes?: string;
+  }) =>
+    apiRequest<{ intakeCount: number; serials: ProductSerialRecord[] }>(
+      '/inventory/serials/intake',
+      { method: 'POST', body: data },
+    ),
 };
 
 export const customersApi = {
@@ -1112,4 +1162,84 @@ export const promotionsApi = {
 
   deleteBundle: (id: string) =>
     apiRequest<{ deleted: boolean; id: string }>(`/bundles/${id}`, { method: 'DELETE' }),
+};
+
+export const warrantyApi = {
+  lookup: (query: { serial?: string; phone?: string; q?: string; page?: number; limit?: number } = {}) =>
+    apiRequest<{ items: ProductSerialRecord[]; meta: PaginationMeta }>('/warranty/lookup', {
+      query,
+    }),
+
+  getSerialTimeline: (serialNumber: string) =>
+    apiRequest<ProductSerialRecord>(
+      `/warranty/serials/${encodeURIComponent(serialNumber)}/timeline`,
+    ),
+
+  listClaims: (
+    query: {
+      branchId?: string;
+      status?: WarrantyClaimStatus;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: WarrantyClaimRecord[]; meta: PaginationMeta }>('/warranty/claims', {
+      query,
+    }),
+
+  getClaim: (id: string) => apiRequest<WarrantyClaimRecord>(`/warranty/claims/${id}`),
+
+  createClaim: (data: {
+    branchId: string;
+    serialNumber: string;
+    issueDescription: string;
+    customerName?: string | null;
+    customerPhone?: string | null;
+  }) => apiRequest<WarrantyClaimRecord>('/warranty/claims', { method: 'POST', body: data }),
+
+  diagnoseClaim: (
+    id: string,
+    data: {
+      diagnosisNotes: string;
+      repairCostPaisa?: number;
+      partsCostPaisa?: number;
+      customerChargePaisa?: number;
+    },
+  ) =>
+    apiRequest<WarrantyClaimRecord>(`/warranty/claims/${id}/diagnose`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  resolveClaim: (
+    id: string,
+    data: {
+      resolutionType: 'REPAIRED' | 'REPLACED';
+      resolutionNotes: string;
+      replacementSerialNumber?: string | null;
+      repairCostPaisa?: number;
+      partsCostPaisa?: number;
+      customerChargePaisa?: number;
+    },
+  ) =>
+    apiRequest<WarrantyClaimRecord>(`/warranty/claims/${id}/resolve`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  deliverClaim: (
+    id: string,
+    data: { resolutionNotes?: string; customerChargePaisa?: number } = {},
+  ) =>
+    apiRequest<WarrantyClaimRecord>(`/warranty/claims/${id}/deliver`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  rejectClaim: (id: string, data: { resolutionNotes: string }) =>
+    apiRequest<WarrantyClaimRecord>(`/warranty/claims/${id}/reject`, {
+      method: 'POST',
+      body: data,
+    }),
 };

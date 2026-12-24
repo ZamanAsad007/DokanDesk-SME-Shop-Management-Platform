@@ -11,6 +11,7 @@ import {
   AccountTransactionDirection,
   AccountTransactionType,
   StockMovementType,
+  SerialHistoryEventType,
   PurchaseInvoiceStatus,
   SupplierLedgerEntryType,
   Prisma,
@@ -352,6 +353,37 @@ export class PurchasingService implements OnModuleInit {
             notes: `Purchase invoice receipt: ${invoice.invoice_number}`,
             userId,
           });
+
+          if (result.product.is_serial_tracked) {
+            const normalizedSerials = this.inventoryService.validateAndNormalizeSerialList(
+              item.serialNumbers ?? [],
+              item.quantity,
+              `purchase invoice ${invoice.invoice_number}`,
+            );
+            await this.inventoryService.receiveSerialsInternal(tx, {
+              tenantId,
+              branchId: dto.branchId,
+              productId: item.productId,
+              serialNumbers: normalizedSerials,
+              unitCostPaisa: item.unitCostPaisa,
+              supplierId: dto.supplierId,
+              purchaseInvoiceId: invoice.id,
+              eventType: SerialHistoryEventType.PURCHASE_RECEIVED,
+              referenceType: 'PURCHASE_INVOICE',
+              referenceId: invoice.id,
+              notes: `Received on purchase invoice ${invoice.invoice_number}`,
+              metadata: {
+                invoiceNumber: invoice.invoice_number,
+                unitCostPaisa: item.unitCostPaisa,
+              },
+              userId,
+            });
+          } else if (item.serialNumbers && item.serialNumbers.length > 0) {
+            throw new BadRequestException({
+              code: ApiErrorCode.BAD_REQUEST,
+              message: 'Serial numbers provided for a product that is not serial-tracked',
+            });
+          }
 
           // Recalculate weighted-average cost
           const newCostPaisa = calculateWeightedAverageCost({
@@ -750,7 +782,7 @@ export class PurchasingService implements OnModuleInit {
         });
 
         // Stock movement: return deducts inventory (quantity is negative)
-        await this.inventoryService.recordMovementInternal(tx, {
+        const moveRes = await this.inventoryService.recordMovementInternal(tx, {
           tenantId,
           branchId: dto.branchId,
           productId: item.productId,
@@ -762,6 +794,24 @@ export class PurchasingService implements OnModuleInit {
           notes: `Purchase return: ${returnNumber}`,
           userId,
         });
+
+        if (moveRes.product.is_serial_tracked) {
+          const normalizedSerials = this.inventoryService.validateAndNormalizeSerialList(
+            item.serialNumbers ?? [],
+            item.quantity,
+            `purchase return ${returnNumber}`,
+          );
+          await this.inventoryService.retireSerialsOnPurchaseReturnInternal(tx, {
+            tenantId,
+            branchId: dto.branchId,
+            productId: item.productId,
+            serialNumbers: normalizedSerials,
+            supplierId: dto.supplierId,
+            purchaseReturnId: returnRecord.id,
+            returnNumber,
+            userId,
+          });
+        }
       }
 
       // Update supplier ledger & running balance (decreases liability / payable)

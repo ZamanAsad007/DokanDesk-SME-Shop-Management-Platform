@@ -29,9 +29,22 @@ import type {
   CreateTransferDto,
   TransferQueryInput,
 } from './dto/stock-operations.dto.js';
+import {
+  intakeSerialsSchema,
+  serialQuerySchema,
+  availableSerialsQuerySchema,
+} from './dto/serials.dto.js';
+import type {
+  IntakeSerialsDto,
+  SerialQueryInput,
+  AvailableSerialsQueryInput,
+} from './dto/serials.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RbacGuard } from '../auth/guards/rbac.guard.js';
-import { RequirePermissions } from '../auth/decorators/require-permissions.decorator.js';
+import {
+  RequirePermissions,
+  RequireAnyPermissions,
+} from '../auth/decorators/require-permissions.decorator.js';
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
@@ -186,5 +199,46 @@ export class InventoryController {
     @Query(new ZodValidationPipe(transferQuerySchema)) query: TransferQueryInput,
   ) {
     return this.inventoryService.listTransfers(tenantId, query);
+  }
+
+  @Post('serials/intake')
+  @RequireAnyPermissions(Permission.INVENTORY_ADJUST, Permission.PURCHASING_RECEIVE)
+  @ApiOperation({ summary: 'Intake serial/IMEI numbers into branch stock' })
+  async intakeSerials(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Body(new ZodValidationPipe(intakeSerialsSchema)) dto: IntakeSerialsDto,
+  ) {
+    return this.inventoryService.intakeSerials(tenantId, user.sub, dto);
+  }
+
+  @Get('serials/available')
+  @RequireAnyPermissions(Permission.INVENTORY_VIEW, Permission.SALES_CREATE)
+  @ApiOperation({ summary: 'List available in-stock serial numbers for a branch and product' })
+  async listAvailableSerials(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(availableSerialsQuerySchema)) query: AvailableSerialsQueryInput,
+  ) {
+    return this.inventoryService.listAvailableSerials(tenantId, query);
+  }
+
+  @Get('serials')
+  @RequirePermissions(Permission.INVENTORY_VIEW)
+  @ApiOperation({ summary: 'List serial/IMEI inventory with filters' })
+  async listSerials(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(serialQuerySchema)) query: SerialQueryInput,
+  ) {
+    return this.inventoryService.listSerials(tenantId, query);
+  }
+
+  @Get('serials/:id')
+  @RequireAnyPermissions(Permission.INVENTORY_VIEW, Permission.WARRANTY_VIEW)
+  @ApiOperation({ summary: 'Get serial details and complete history timeline' })
+  async getSerialById(
+    @CurrentTenant() tenantId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.inventoryService.getSerialById(tenantId, id);
   }
 }

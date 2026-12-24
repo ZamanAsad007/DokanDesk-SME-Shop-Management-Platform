@@ -3,11 +3,22 @@ import {
   Inject,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   OnModuleInit,
 } from '@nestjs/common';
-import { StockMovementType, Prisma } from '@prisma/client';
+import {
+  StockMovementType,
+  SerialNumberStatus,
+  SerialHistoryEventType,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
-import { ApiErrorCode, calculateWeightedAverageCost } from '@dokandesk/shared';
+import {
+  ApiErrorCode,
+  calculateWeightedAverageCost,
+  computeWarrantyEndDate,
+  normalizeSerialNumber,
+} from '@dokandesk/shared';
 import type { MovementQueryInput } from './dto/stock-movement.dto.js';
 import type { StockLevelQueryInput } from './dto/stock-level.dto.js';
 import type {
@@ -17,6 +28,11 @@ import type {
   CreateTransferDto,
   TransferQueryInput,
 } from './dto/stock-operations.dto.js';
+import type {
+  AvailableSerialsQueryInput,
+  IntakeSerialsDto,
+  SerialQueryInput,
+} from './dto/serials.dto.js';
 
 export interface RecordMovementParams {
   tenantId: string;
@@ -54,6 +70,25 @@ export class InventoryService implements OnModuleInit {
         BEFORE UPDATE OR DELETE ON stock_movements
         FOR EACH ROW
         EXECUTE FUNCTION prevent_stock_movement_mutation();
+      `);
+
+      // Ensure append-only DB trigger on serial_history
+      await this.prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION prevent_serial_history_mutation()
+        RETURNS TRIGGER AS $$
+        BEGIN
+          RAISE EXCEPTION 'serial_history is append-only: updates and deletes are forbidden';
+        END;
+        $$ LANGUAGE plpgsql;
+      `);
+      await this.prisma.$executeRawUnsafe(`
+        DROP TRIGGER IF EXISTS trg_serial_history_append_only ON serial_history;
+      `);
+      await this.prisma.$executeRawUnsafe(`
+        CREATE TRIGGER trg_serial_history_append_only
+        BEFORE UPDATE OR DELETE ON serial_history
+        FOR EACH ROW
+        EXECUTE FUNCTION prevent_serial_history_mutation();
       `);
     } catch {
       // Non-blocking for environments that manage DB externally
@@ -95,7 +130,13 @@ export class InventoryService implements OnModuleInit {
     // 2. Verify product & branch belong to tenant
     const product = await tx.product.findFirst({
       where: { id: productId, tenant_id: tenantId },
-      select: { id: true, reorder_level: true, cost_price: true, selling_price: true },
+      select: {
+        id: true,
+        reorder_level: true,
+        cost_price: true,
+        selling_price: true,
+        is_serial_tracked: true,
+      },
     });
 
     if (!product) {
@@ -211,6 +252,31 @@ export class InventoryService implements OnModuleInit {
         userId,
       });
 
+      if (result.product.is_serial_tracked) {
+        const normalized = this.validateAndNormalizeSerialList(
+          dto.serialNumbers ?? [],
+          dto.quantity,
+          'opening stock',
+        );
+        await this.receiveSerialsInternal(tx, {
+          tenantId,
+          branchId: dto.branchId,
+          productId: dto.productId,
+          serialNumbers: normalized,
+          unitCostPaisa: dto.unitCostPaisa,
+          eventType: SerialHistoryEventType.OPENING_STOCK,
+          referenceType: 'OPENING_STOCK',
+          referenceId: result.movement.id,
+          notes: dto.notes ?? 'Initial opening stock',
+          userId,
+        });
+      } else if (dto.serialNumbers && dto.serialNumbers.length > 0) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: 'Serial numbers provided for a product that is not serial-tracked',
+        });
+      }
+
       // Recalculate weighted-average cost
       const newCostPaisa = calculateWeightedAverageCost({
         currentQty: result.currentQty,
@@ -301,6 +367,39 @@ export class InventoryService implements OnModuleInit {
         userId,
       });
 
+      if (result.product.is_serial_tracked) {
+        const normalized = this.validateAndNormalizeSerialList(
+          dto.serialNumbers ?? [],
+          dto.quantity,
+          'damage write-off',
+        );
+        const lockedSerials = await this.lockAndValidateInStockSerials(tx, {
+          tenantId,
+          branchId: dto.branchId,
+          productId: dto.productId,
+          serialNumbers: normalized,
+        });
+        for (const serial of lockedSerials) {
+          await tx.productSerial.update({
+            where: { id: serial.id },
+            data: { status: SerialNumberStatus.DAMAGED },
+          });
+          await tx.serialHistory.create({
+            data: {
+              tenant_id: tenantId,
+              serial_id: serial.id,
+              product_id: dto.productId,
+              branch_id: dto.branchId,
+              event_type: SerialHistoryEventType.DAMAGED,
+              reference_type: 'STOCK_DAMAGE',
+              reference_id: result.movement.id,
+              notes: dto.notes ? `${dto.reason}: ${dto.notes}` : dto.reason,
+              created_by: userId,
+            },
+          });
+        }
+      }
+
       return {
         movement: result.movement,
         stockLevel: result.stockLevel,
@@ -313,6 +412,33 @@ export class InventoryService implements OnModuleInit {
    */
   async createTransfer(tenantId: string, userId: string, dto: CreateTransferDto) {
     return await this.prisma.$transaction(async (tx) => {
+      const productIds = [...new Set(dto.items.map((i) => i.productId))];
+      const products = await tx.product.findMany({
+        where: { id: { in: productIds }, tenant_id: tenantId },
+        select: { id: true, name: true, is_serial_tracked: true },
+      });
+      const productMap = new Map(products.map((p) => [p.id, p]));
+
+      const normalizedItems = new Map<number, string[]>();
+      for (let i = 0; i < dto.items.length; i++) {
+        const item = dto.items[i];
+        const prod = productMap.get(item.productId);
+        if (prod?.is_serial_tracked) {
+          const normalized = this.validateAndNormalizeSerialList(
+            item.serialNumbers ?? [],
+            item.quantity,
+            `stock transfer for ${prod.name}`,
+          );
+          await this.lockAndValidateInStockSerials(tx, {
+            tenantId,
+            branchId: dto.fromBranchId,
+            productId: item.productId,
+            serialNumbers: normalized,
+          });
+          normalizedItems.set(i, normalized);
+        }
+      }
+
       const transfer = await tx.stockTransfer.create({
         data: {
           tenant_id: tenantId,
@@ -322,10 +448,13 @@ export class InventoryService implements OnModuleInit {
           notes: dto.notes,
           created_by: userId,
           items: {
-            create: dto.items.map((item) => ({
+            create: dto.items.map((item, idx) => ({
               tenant_id: tenantId,
               product_id: item.productId,
               quantity: new Prisma.Decimal(item.quantity),
+              ...(normalizedItems.has(idx)
+                ? { serial_numbers: normalizedItems.get(idx) as Prisma.InputJsonValue }
+                : {}),
             })),
           },
         },
@@ -383,7 +512,7 @@ export class InventoryService implements OnModuleInit {
         });
       }
 
-      // Add stock at destination branch
+      // Add stock at destination branch and move serials if tracked
       for (const item of transfer.items) {
         await this.recordMovementInternal(tx, {
           tenantId,
@@ -396,6 +525,35 @@ export class InventoryService implements OnModuleInit {
           notes: `Transfer in from branch ${transfer.from_branch_id}`,
           userId,
         });
+
+        if (Array.isArray(item.serial_numbers) && item.serial_numbers.length > 0) {
+          const serialList = item.serial_numbers.map((s) => normalizeSerialNumber(String(s)));
+          const lockedSerials = await this.lockAndValidateInStockSerials(tx, {
+            tenantId,
+            branchId: transfer.from_branch_id,
+            productId: item.product_id,
+            serialNumbers: serialList,
+          });
+          for (const serial of lockedSerials) {
+            await tx.productSerial.update({
+              where: { id: serial.id },
+              data: { branch_id: transfer.to_branch_id },
+            });
+            await tx.serialHistory.create({
+              data: {
+                tenant_id: tenantId,
+                serial_id: serial.id,
+                product_id: item.product_id,
+                branch_id: transfer.to_branch_id,
+                event_type: SerialHistoryEventType.TRANSFERRED,
+                reference_type: 'STOCK_TRANSFER',
+                reference_id: transfer.id,
+                notes: `Transferred from branch ${transfer.from_branch_id} to ${transfer.to_branch_id}`,
+                created_by: userId,
+              },
+            });
+          }
+        }
       }
 
       return await tx.stockTransfer.update({
@@ -725,5 +883,600 @@ export class InventoryService implements OnModuleInit {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  // ================= SERIAL / IMEI TRACKING (PHASE 25) =================
+
+  validateAndNormalizeSerialList(
+    serialNumbers: readonly string[],
+    expectedQty: number,
+    contextLabel: string,
+  ): string[] {
+    if (!Number.isInteger(expectedQty) || expectedQty <= 0) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: `Serial-tracked ${contextLabel} requires a positive whole-number quantity (got ${expectedQty})`,
+      });
+    }
+
+    const normalized = serialNumbers.map((s) => normalizeSerialNumber(s)).filter(Boolean);
+    const unique = new Set(normalized);
+
+    if (unique.size !== normalized.length) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: `Duplicate serial/IMEI numbers provided for ${contextLabel}`,
+      });
+    }
+
+    if (normalized.length !== expectedQty) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: `Expected ${expectedQty} serial/IMEI number(s) for ${contextLabel}, received ${normalized.length}`,
+      });
+    }
+
+    return normalized;
+  }
+
+  async receiveSerialsInternal(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      branchId: string;
+      productId: string;
+      serialNumbers: readonly string[];
+      unitCostPaisa: number | bigint;
+      supplierId?: string | null;
+      purchaseInvoiceId?: string | null;
+      eventType: SerialHistoryEventType;
+      referenceType: string;
+      referenceId: string;
+      notes?: string;
+      metadata?: Record<string, unknown>;
+      userId?: string;
+    },
+  ) {
+    const normalized = params.serialNumbers.map((s) => normalizeSerialNumber(s));
+    if (normalized.length === 0) return [];
+
+    const existing = await tx.productSerial.findMany({
+      where: {
+        tenant_id: params.tenantId,
+        serial_number: { in: normalized },
+      },
+      select: { serial_number: true },
+    });
+
+    if (existing.length > 0) {
+      throw new ConflictException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: `Serial/IMEI number(s) already registered in this shop: ${existing
+          .map((e) => e.serial_number)
+          .join(', ')}`,
+      });
+    }
+
+    const createdSerials = [];
+    for (const sn of normalized) {
+      const created = await tx.productSerial.create({
+        data: {
+          tenant_id: params.tenantId,
+          product_id: params.productId,
+          branch_id: params.branchId,
+          serial_number: sn,
+          status: SerialNumberStatus.IN_STOCK,
+          supplier_id: params.supplierId ?? null,
+          purchase_invoice_id: params.purchaseInvoiceId ?? null,
+          cost_price_paisa: BigInt(params.unitCostPaisa),
+          received_at: new Date(),
+          notes: params.notes ?? null,
+          created_by: params.userId ?? null,
+        },
+      });
+
+      await tx.serialHistory.create({
+        data: {
+          tenant_id: params.tenantId,
+          serial_id: created.id,
+          product_id: params.productId,
+          branch_id: params.branchId,
+          event_type: params.eventType,
+          reference_type: params.referenceType,
+          reference_id: params.referenceId,
+          supplier_id: params.supplierId ?? null,
+          notes: params.notes ?? null,
+          metadata: params.metadata
+            ? (params.metadata as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+          created_by: params.userId ?? null,
+        },
+      });
+
+      createdSerials.push(created);
+    }
+
+    return createdSerials;
+  }
+
+  async lockAndValidateInStockSerials(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      branchId: string;
+      productId: string;
+      serialNumbers: readonly string[];
+    },
+  ) {
+    const normalized = params.serialNumbers.map((s) => normalizeSerialNumber(s));
+    const rows = await tx.$queryRaw<
+      Array<{
+        id: string;
+        serial_number: string;
+        product_id: string;
+        branch_id: string;
+        status: SerialNumberStatus;
+      }>
+    >`
+      SELECT id, serial_number, product_id, branch_id, status
+      FROM product_serials
+      WHERE tenant_id = ${params.tenantId}::uuid
+        AND serial_number = ANY(${normalized}::text[])
+      ORDER BY id ASC
+      FOR UPDATE
+    `;
+
+    const rowMap = new Map(rows.map((r) => [r.serial_number, r]));
+    for (const sn of normalized) {
+      const found = rowMap.get(sn);
+      if (!found) {
+        throw new NotFoundException({
+          code: ApiErrorCode.NOT_FOUND,
+          message: `Serial/IMEI '${sn}' was not found in inventory`,
+        });
+      }
+      if (found.product_id !== params.productId) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: `Serial/IMEI '${sn}' belongs to a different product`,
+        });
+      }
+      if (found.branch_id !== params.branchId) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: `Serial/IMEI '${sn}' is currently in a different branch`,
+        });
+      }
+      if (found.status !== SerialNumberStatus.IN_STOCK) {
+        throw new ConflictException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: `Serial/IMEI '${sn}' is not available in stock (current status: ${found.status})`,
+        });
+      }
+    }
+
+    return normalized.map((sn) => rowMap.get(sn)!);
+  }
+
+  async consumeSerialsForSaleInternal(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      branchId: string;
+      productId: string;
+      serialNumbers: readonly string[];
+      saleId: string;
+      saleItemId: string;
+      customerId: string | null;
+      warrantyMonths: number;
+      soldAt: Date;
+      invoiceNumber: string;
+      userId: string;
+    },
+  ): Promise<string[]> {
+    const locked = await this.lockAndValidateInStockSerials(tx, {
+      tenantId: params.tenantId,
+      branchId: params.branchId,
+      productId: params.productId,
+      serialNumbers: params.serialNumbers,
+    });
+
+    const warrantyMonths = Math.max(0, params.warrantyMonths);
+    const warrantyStartAt = warrantyMonths > 0 ? params.soldAt : null;
+    const warrantyEndAt =
+      warrantyMonths > 0 ? computeWarrantyEndDate(params.soldAt, warrantyMonths) : null;
+
+    for (const row of locked) {
+      await tx.productSerial.update({
+        where: { id: row.id },
+        data: {
+          status: SerialNumberStatus.SOLD,
+          sale_id: params.saleId,
+          sale_item_id: params.saleItemId,
+          customer_id: params.customerId,
+          sold_at: params.soldAt,
+          warranty_months: warrantyMonths,
+          warranty_start_at: warrantyStartAt,
+          warranty_end_at: warrantyEndAt,
+        },
+      });
+
+      await tx.serialHistory.create({
+        data: {
+          tenant_id: params.tenantId,
+          serial_id: row.id,
+          product_id: params.productId,
+          branch_id: params.branchId,
+          event_type: SerialHistoryEventType.SOLD,
+          reference_type: 'SALE',
+          reference_id: params.saleId,
+          customer_id: params.customerId,
+          notes: `Sold on invoice ${params.invoiceNumber}`,
+          metadata: {
+            invoiceNumber: params.invoiceNumber,
+            warrantyMonths,
+            warrantyStartAt: warrantyStartAt?.toISOString() ?? null,
+            warrantyEndAt: warrantyEndAt?.toISOString() ?? null,
+          } as Prisma.InputJsonValue,
+          created_by: params.userId,
+        },
+      });
+    }
+
+    return locked.map((r) => r.serial_number);
+  }
+
+  async restoreSerialsOnReturnInternal(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      branchId: string;
+      saleId: string;
+      saleItemId?: string;
+      productId: string;
+      requestedSerialNumbers?: readonly string[];
+      returnQty: number;
+      eventType: SerialHistoryEventType;
+      referenceType: string;
+      referenceId: string;
+      notes: string;
+      userId: string;
+    },
+  ): Promise<string[]> {
+    const rows = params.saleItemId
+      ? await tx.$queryRaw<
+          Array<{
+            id: string;
+            serial_number: string;
+            status: SerialNumberStatus;
+            customer_id: string | null;
+          }>
+        >`
+          SELECT id, serial_number, status, customer_id
+          FROM product_serials
+          WHERE tenant_id = ${params.tenantId}::uuid
+            AND sale_item_id = ${params.saleItemId}::uuid
+          ORDER BY id ASC
+          FOR UPDATE
+        `
+      : await tx.$queryRaw<
+          Array<{
+            id: string;
+            serial_number: string;
+            status: SerialNumberStatus;
+            customer_id: string | null;
+          }>
+        >`
+          SELECT id, serial_number, status, customer_id
+          FROM product_serials
+          WHERE tenant_id = ${params.tenantId}::uuid
+            AND sale_id = ${params.saleId}::uuid
+            AND product_id = ${params.productId}::uuid
+          ORDER BY id ASC
+          FOR UPDATE
+        `;
+
+    if (params.eventType === SerialHistoryEventType.SALE_VOIDED) {
+      const blocked = rows.find(
+        (r) => r.status === SerialNumberStatus.IN_CLAIM || r.status === SerialNumberStatus.REPLACED,
+      );
+      if (blocked) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: `Cannot void sale because serial '${blocked.serial_number}' has status ${blocked.status}`,
+        });
+      }
+    }
+
+    const soldRows = rows.filter((r) => r.status === SerialNumberStatus.SOLD);
+    let targetRows = soldRows;
+
+    if (params.requestedSerialNumbers && params.requestedSerialNumbers.length > 0) {
+      const normalizedReq = this.validateAndNormalizeSerialList(
+        params.requestedSerialNumbers,
+        params.returnQty,
+        'sale return',
+      );
+      const soldBySn = new Map(soldRows.map((r) => [r.serial_number, r]));
+      targetRows = normalizedReq.map((sn) => {
+        const match = soldBySn.get(sn);
+        if (!match) {
+          throw new BadRequestException({
+            code: ApiErrorCode.BAD_REQUEST,
+            message: `Serial/IMEI '${sn}' is not an active sold serial on this sale line`,
+          });
+        }
+        return match;
+      });
+    } else if (params.saleItemId) {
+      if (!Number.isInteger(params.returnQty) || params.returnQty <= 0) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: 'Serial-tracked return quantity must be a positive whole number',
+        });
+      }
+      if (soldRows.length === params.returnQty) {
+        targetRows = soldRows;
+      } else {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: `Specify the exact ${params.returnQty} serial/IMEI number(s) being returned`,
+        });
+      }
+    }
+
+    for (const row of targetRows) {
+      await tx.productSerial.update({
+        where: { id: row.id },
+        data: {
+          status: SerialNumberStatus.IN_STOCK,
+          branch_id: params.branchId,
+          sale_id: null,
+          sale_item_id: null,
+          customer_id: null,
+          sold_at: null,
+          warranty_months: 0,
+          warranty_start_at: null,
+          warranty_end_at: null,
+        },
+      });
+
+      await tx.serialHistory.create({
+        data: {
+          tenant_id: params.tenantId,
+          serial_id: row.id,
+          product_id: params.productId,
+          branch_id: params.branchId,
+          event_type: params.eventType,
+          reference_type: params.referenceType,
+          reference_id: params.referenceId,
+          customer_id: row.customer_id,
+          notes: params.notes,
+          created_by: params.userId,
+        },
+      });
+    }
+
+    return targetRows.map((r) => r.serial_number);
+  }
+
+  async retireSerialsOnPurchaseReturnInternal(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      branchId: string;
+      productId: string;
+      serialNumbers: readonly string[];
+      supplierId: string;
+      purchaseReturnId: string;
+      returnNumber: string;
+      userId: string;
+    },
+  ) {
+    const locked = await this.lockAndValidateInStockSerials(tx, {
+      tenantId: params.tenantId,
+      branchId: params.branchId,
+      productId: params.productId,
+      serialNumbers: params.serialNumbers,
+    });
+
+    for (const row of locked) {
+      await tx.productSerial.update({
+        where: { id: row.id },
+        data: { status: SerialNumberStatus.RETURNED_TO_SUPPLIER },
+      });
+
+      await tx.serialHistory.create({
+        data: {
+          tenant_id: params.tenantId,
+          serial_id: row.id,
+          product_id: params.productId,
+          branch_id: params.branchId,
+          event_type: SerialHistoryEventType.PURCHASE_RETURNED,
+          reference_type: 'PURCHASE_RETURN',
+          reference_id: params.purchaseReturnId,
+          supplier_id: params.supplierId,
+          notes: `Returned to supplier via ${params.returnNumber}`,
+          created_by: params.userId,
+        },
+      });
+    }
+  }
+
+  async intakeSerials(tenantId: string, userId: string, dto: IntakeSerialsDto) {
+    return await this.prisma.$transaction(async (tx) => {
+      const product = await tx.product.findFirst({
+        where: { id: dto.productId, tenant_id: tenantId },
+        select: { id: true, name: true, cost_price: true, is_serial_tracked: true },
+      });
+      if (!product) {
+        throw new NotFoundException({
+          code: ApiErrorCode.NOT_FOUND,
+          message: 'Product not found for this tenant',
+        });
+      }
+      if (!product.is_serial_tracked) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: `Product '${product.name}' is not marked as serial-tracked`,
+        });
+      }
+
+      const normalized = this.validateAndNormalizeSerialList(
+        dto.serialNumbers,
+        dto.serialNumbers.length,
+        'serial intake',
+      );
+      const unitCostPaisa = dto.unitCostPaisa ?? Number(product.cost_price);
+
+      const movementRes = await this.recordMovementInternal(tx, {
+        tenantId,
+        branchId: dto.branchId,
+        productId: dto.productId,
+        type: StockMovementType.ADJUSTMENT,
+        quantity: normalized.length,
+        unitCostPaisa,
+        referenceType: 'SERIAL_INTAKE',
+        notes: dto.notes ?? `Manual intake of ${normalized.length} serial(s)`,
+        userId,
+      });
+
+      const createdSerials = await this.receiveSerialsInternal(tx, {
+        tenantId,
+        branchId: dto.branchId,
+        productId: dto.productId,
+        serialNumbers: normalized,
+        unitCostPaisa,
+        eventType: SerialHistoryEventType.MANUAL_INTAKE,
+        referenceType: 'SERIAL_INTAKE',
+        referenceId: movementRes.movement.id,
+        notes: dto.notes ?? 'Manual serial intake',
+        userId,
+      });
+
+      return {
+        intakeCount: createdSerials.length,
+        serials: createdSerials,
+        stockLevel: movementRes.stockLevel,
+      };
+    });
+  }
+
+  async listSerials(tenantId: string, query: SerialQueryInput) {
+    const where: Prisma.ProductSerialWhereInput = {
+      tenant_id: tenantId,
+      ...(query.branchId ? { branch_id: query.branchId } : {}),
+      ...(query.productId ? { product_id: query.productId } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.search
+        ? {
+            OR: [
+              { serial_number: { contains: query.search, mode: 'insensitive' } },
+              { product: { name: { contains: query.search, mode: 'insensitive' } } },
+              { product: { sku: { contains: query.search, mode: 'insensitive' } } },
+              { customer: { phone: { contains: query.search, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, items] = await Promise.all([
+      this.prisma.productSerial.count({ where }),
+      this.prisma.productSerial.findMany({
+        where,
+        include: {
+          product: {
+            select: { id: true, name: true, sku: true, warranty_months: true },
+          },
+          branch: { select: { id: true, name: true, code: true } },
+          customer: { select: { id: true, name: true, phone: true } },
+          supplier: { select: { id: true, name: true } },
+          sale: { select: { id: true, invoice_number: true } },
+        },
+        orderBy: { created_at: 'desc' },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        total,
+        page: query.page,
+        limit: query.limit,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
+  }
+
+  async listAvailableSerials(tenantId: string, query: AvailableSerialsQueryInput) {
+    const where: Prisma.ProductSerialWhereInput = {
+      tenant_id: tenantId,
+      branch_id: query.branchId,
+      product_id: query.productId,
+      status: SerialNumberStatus.IN_STOCK,
+      ...(query.search
+        ? {
+            serial_number: {
+              contains: normalizeSerialNumber(query.search),
+              mode: 'insensitive',
+            },
+          }
+        : {}),
+    };
+
+    const items = await this.prisma.productSerial.findMany({
+      where,
+      select: {
+        id: true,
+        serial_number: true,
+        branch_id: true,
+        product_id: true,
+        received_at: true,
+      },
+      orderBy: { received_at: 'asc' },
+      take: query.limit,
+    });
+
+    return { items };
+  }
+
+  async getSerialById(tenantId: string, id: string) {
+    const serial = await this.prisma.productSerial.findFirst({
+      where: { id, tenant_id: tenantId },
+      include: {
+        product: {
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            warranty_months: true,
+            warranty_terms: true,
+          },
+        },
+        branch: { select: { id: true, name: true, code: true } },
+        customer: { select: { id: true, name: true, phone: true } },
+        supplier: { select: { id: true, name: true } },
+        purchase_invoice: { select: { id: true, invoice_number: true, invoice_date: true } },
+        sale: { select: { id: true, invoice_number: true, created_at: true } },
+        warranty_claims: { orderBy: { created_at: 'desc' } },
+        history: {
+          include: {
+            branch: { select: { id: true, name: true, code: true } },
+          },
+          orderBy: { created_at: 'asc' },
+        },
+      },
+    });
+
+    if (!serial) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Serial record not found',
+      });
+    }
+
+    return serial;
   }
 }

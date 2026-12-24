@@ -162,6 +162,9 @@ export interface ProductListItem {
   reorderLevel: number;
   imageUrl: string | null;
   isBundle?: boolean;
+  isSerialTracked?: boolean;
+  warrantyMonths?: number;
+  warrantyTerms?: string | null;
   isActive: boolean;
   category: { id: string; name: string } | null;
   brand: { id: string; name: string } | null;
@@ -349,6 +352,7 @@ export interface SaleItemDetail {
   vat_paisa: number;
   total_paisa: number;
   returned_quantity: number;
+  serial_numbers?: string[] | null;
 }
 
 export interface SalePaymentDetail {
@@ -369,6 +373,7 @@ export interface SaleReturnItemDetail {
   unit_price_paisa: number;
   vat_paisa: number;
   total_paisa: number;
+  serial_numbers?: string[] | null;
 }
 
 export interface SaleReturnDetail {
@@ -1683,4 +1688,132 @@ export interface PromotionPerformanceResponse {
     nonPromoSalesCount: number;
     nonPromoAvgOrderValuePaisa: number;
   };
+}
+
+// ================= SERIAL/IMEI TRACKING & WARRANTY (PHASE 25) =================
+
+export type SerialNumberStatus =
+  | 'IN_STOCK'
+  | 'SOLD'
+  | 'RETURNED_TO_SUPPLIER'
+  | 'DAMAGED'
+  | 'REPLACED'
+  | 'IN_CLAIM';
+
+export type WarrantyCoverageStatus = 'NO_WARRANTY' | 'UNSOLD' | 'ACTIVE' | 'EXPIRED';
+
+export type WarrantyClaimStatus =
+  | 'RECEIVED'
+  | 'DIAGNOSED'
+  | 'REPAIRED'
+  | 'REPLACED'
+  | 'DELIVERED'
+  | 'REJECTED';
+
+export interface SerialHistoryEvent {
+  id: string;
+  tenant_id: string;
+  serial_id: string;
+  product_id: string;
+  branch_id: string | null;
+  event_type: string;
+  reference_type: string | null;
+  reference_id: string | null;
+  customer_id: string | null;
+  supplier_id: string | null;
+  notes: string | null;
+  metadata: Record<string, unknown> | null;
+  created_by: string | null;
+  created_at: string;
+  branch?: { id: string; name: string; code: string } | null;
+}
+
+export interface ProductSerialRecord {
+  id: string;
+  tenant_id: string;
+  product_id: string;
+  branch_id: string;
+  serial_number: string;
+  imei_secondary: string | null;
+  status: SerialNumberStatus;
+  supplier_id: string | null;
+  purchase_invoice_id: string | null;
+  cost_price_paisa: number;
+  sale_id: string | null;
+  sale_item_id: string | null;
+  customer_id: string | null;
+  received_at: string;
+  sold_at: string | null;
+  warranty_months: number;
+  warranty_start_at: string | null;
+  warranty_end_at: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  product?: {
+    id: string;
+    name: string;
+    sku: string;
+    warranty_months: number;
+    warranty_terms?: string | null;
+  };
+  branch?: { id: string; name: string; code: string };
+  customer?: { id: string; name: string; phone: string | null; email?: string | null } | null;
+  supplier?: { id: string; name: string } | null;
+  purchase_invoice?: { id: string; invoice_number: string; invoice_date: string } | null;
+  sale?: { id: string; invoice_number: string; created_at?: string } | null;
+  warrantyEvaluation?: {
+    status: WarrantyCoverageStatus;
+    remainingDays: number | null;
+  };
+  warranty_claims?: WarrantyClaimRecord[];
+  history?: SerialHistoryEvent[];
+}
+
+export interface AvailableSerialItem {
+  id: string;
+  serial_number: string;
+  branch_id: string;
+  product_id: string;
+  received_at: string;
+}
+
+export interface WarrantyClaimRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  claim_number: string;
+  serial_id: string;
+  product_id: string;
+  customer_id: string | null;
+  sale_id: string | null;
+  replacement_serial_id: string | null;
+  status: WarrantyClaimStatus;
+  is_under_warranty: boolean;
+  customer_name: string | null;
+  customer_phone: string | null;
+  issue_description: string;
+  diagnosis_notes: string | null;
+  resolution_notes: string | null;
+  repair_cost_paisa: number;
+  parts_cost_paisa: number;
+  customer_charge_paisa: number;
+  received_at: string;
+  diagnosed_at: string | null;
+  resolved_at: string | null;
+  delivered_at: string | null;
+  created_at: string;
+  updated_at: string;
+  branch?: { id: string; name: string; code: string };
+  product?: {
+    id: string;
+    name: string;
+    sku: string;
+    warranty_months: number;
+    warranty_terms?: string | null;
+  };
+  customer?: { id: string; name: string; phone: string | null; email?: string | null } | null;
+  sale?: { id: string; invoice_number: string; created_at?: string } | null;
+  serial?: ProductSerialRecord;
+  replacement_serial?: { id: string; serial_number: string; status?: SerialNumberStatus } | null;
 }

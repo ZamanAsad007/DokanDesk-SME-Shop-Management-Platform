@@ -43,6 +43,7 @@ export interface SaleDocumentData {
     discountPaisa: number;
     vatPaisa: number;
     totalPaisa: number;
+    serialNumbers?: string[];
   }>;
   payments: Array<{
     method: string;
@@ -67,6 +68,11 @@ export class SaleInvoicePdfService {
       <tr>
         <td colspan="3" class="item-name">${this.escapeHtml(item.productName)}</td>
       </tr>
+      ${
+        item.serialNumbers && item.serialNumbers.length > 0
+          ? `<tr><td colspan="3" class="item-meta">S/N: ${this.escapeHtml(item.serialNumbers.join(', '))}</td></tr>`
+          : ''
+      }
       <tr class="item-meta">
         <td>${item.quantity} x ${this.escapeHtml(fmt(item.unitPricePaisa))}</td>
         <td class="right">${item.discountPaisa > 0 ? `-${this.escapeHtml(fmt(item.discountPaisa))}` : ''}</td>
@@ -264,6 +270,13 @@ export class SaleInvoicePdfService {
         doc.text(fmt(item.vatPaisa), 425, rowY, { width: 55, align: 'right' });
         doc.text(fmt(item.totalPaisa), 485, rowY, { width: 70, align: 'right' });
         rowY += 16;
+        if (item.serialNumbers && item.serialNumbers.length > 0) {
+          doc.fontSize(7.5).text(`S/N: ${item.serialNumbers.join(', ')}`, 48, rowY - 3, {
+            width: 480,
+          });
+          doc.fontSize(8.5);
+          rowY += 12;
+        }
       }
 
       doc
