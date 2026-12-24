@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { serialNumberSchema } from '@dokandesk/shared';
 
 export const recordOpeningStockSchema = z.object({
   branchId: z.string().uuid('Valid branchId is required'),
@@ -8,6 +9,7 @@ export const recordOpeningStockSchema = z.object({
     .number()
     .int('Unit cost must be integer paisa')
     .nonnegative('Unit cost cannot be negative'),
+  serialNumbers: z.array(serialNumberSchema).optional(),
   notes: z.string().trim().max(1000).optional(),
 });
 
@@ -28,6 +30,7 @@ export const recordDamageSchema = z.object({
   productId: z.string().uuid('Valid productId is required'),
   quantity: z.coerce.number().positive('Damage quantity must be greater than 0'),
   reason: z.string().trim().max(128).default('Damaged goods'),
+  serialNumbers: z.array(serialNumberSchema).optional(),
   notes: z.string().trim().max(1000).optional(),
 });
 
@@ -36,6 +39,7 @@ export type RecordDamageDto = z.infer<typeof recordDamageSchema>;
 export const transferItemSchema = z.object({
   productId: z.string().uuid('Valid productId is required'),
   quantity: z.coerce.number().positive('Transfer quantity must be greater than 0'),
+  serialNumbers: z.array(serialNumberSchema).optional(),
 });
 
 export const createTransferSchema = z

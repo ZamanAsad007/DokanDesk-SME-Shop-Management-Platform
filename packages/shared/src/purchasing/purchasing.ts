@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { offsetPaginationSchema } from '../schemas/common.js';
+import { serialNumberSchema } from '../warranty/warranty.js';
 
 export const PurchaseOrderStatus = {
   DRAFT: 'DRAFT',
@@ -72,6 +73,7 @@ export const purchaseInvoiceItemSchema = z.object({
   productId: z.string().uuid('Invalid product ID'),
   quantity: z.coerce.number().positive('Quantity must be greater than 0'),
   unitCostPaisa: z.coerce.number().int().nonnegative('Unit cost must be non-negative'),
+  serialNumbers: z.array(serialNumberSchema).optional(),
 });
 export type PurchaseInvoiceItemInput = z.infer<typeof purchaseInvoiceItemSchema>;
 
@@ -129,6 +131,7 @@ export const purchaseReturnItemSchema = z.object({
   productId: z.string().uuid('Invalid product ID'),
   quantity: z.coerce.number().positive('Quantity must be greater than 0'),
   unitCostPaisa: z.coerce.number().int().nonnegative('Unit cost must be non-negative'),
+  serialNumbers: z.array(serialNumberSchema).optional(),
 });
 export type PurchaseReturnItemInput = z.infer<typeof purchaseReturnItemSchema>;
 

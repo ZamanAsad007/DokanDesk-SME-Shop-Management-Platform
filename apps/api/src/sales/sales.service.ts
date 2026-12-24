@@ -17,6 +17,7 @@ import {
   PromotionRedemptionStatus,
   SalePaymentMethod,
   SaleStatus,
+  SerialHistoryEventType,
   ShiftCashMovementType,
   ShiftStatus,
   StockMovementType,
@@ -334,7 +335,7 @@ export class SalesService {
           const computed = totals.lines[i];
           const lineDiscount = computed.lineDiscountPaisa + computed.allocatedOrderDiscountPaisa;
 
-          await tx.saleItem.create({
+          const saleItem = await tx.saleItem.create({
             data: {
               tenant_id: tenantId,
               sale_id: sale.id,
@@ -356,8 +357,28 @@ export class SalesService {
                 line.isBundle && line.bundleComponents.length > 0
                   ? (line.bundleComponents as unknown as Prisma.InputJsonValue)
                   : Prisma.JsonNull,
+              serial_numbers:
+                line.serialNumbers.length > 0
+                  ? (line.serialNumbers as unknown as Prisma.InputJsonValue)
+                  : Prisma.JsonNull,
             },
           });
+
+          if (line.isSerialTracked) {
+            await this.inventoryService.consumeSerialsForSaleInternal(tx, {
+              tenantId,
+              branchId: branch.id,
+              productId: line.productId,
+              serialNumbers: line.serialNumbers,
+              saleId: sale.id,
+              saleItemId: saleItem.id,
+              customerId: dto.customerId ?? null,
+              warrantyMonths: line.warrantyMonths,
+              soldAt: saleNow,
+              invoiceNumber,
+              userId: user.sub,
+            });
+          }
 
           if (line.isBundle && line.bundleComponents.length > 0) {
             for (const comp of line.bundleComponents) {
@@ -738,6 +759,7 @@ export class SalesService {
         unitPricePaisa: number;
         vatPaisa: number;
         totalPaisa: number;
+        requestedSerialNumbers?: string[];
       }> = [];
 
       let totalReturnPaisa = 0;
@@ -783,6 +805,7 @@ export class SalesService {
           unitPricePaisa: Number(saleItem.unit_price_paisa),
           vatPaisa: lineVatRefund,
           totalPaisa: lineTotalRefund,
+          requestedSerialNumbers: reqItem.serialNumbers,
         });
       }
 
@@ -831,6 +854,27 @@ export class SalesService {
       });
 
       for (const rItem of returnItemsToCreate) {
+        const hasSerialTracking =
+          Array.isArray(rItem.saleItem.serial_numbers) && rItem.saleItem.serial_numbers.length > 0;
+        let restoredSerials: string[] = [];
+
+        if (hasSerialTracking) {
+          restoredSerials = await this.inventoryService.restoreSerialsOnReturnInternal(tx, {
+            tenantId,
+            branchId: sale.branch_id,
+            saleId: sale.id,
+            saleItemId: rItem.saleItem.id,
+            productId: rItem.saleItem.product_id,
+            requestedSerialNumbers: rItem.requestedSerialNumbers,
+            returnQty: rItem.returnQty,
+            eventType: SerialHistoryEventType.SALE_RETURNED,
+            referenceType: 'SALE_RETURN',
+            referenceId: saleReturn.id,
+            notes: `Returned via ${returnNumber} for ${sale.invoice_number}: ${dto.reason}`,
+            userId: user.sub,
+          });
+        }
+
         await tx.saleReturnItem.create({
           data: {
             tenant_id: tenantId,
@@ -841,6 +885,10 @@ export class SalesService {
             unit_price_paisa: BigInt(rItem.unitPricePaisa),
             vat_paisa: BigInt(rItem.vatPaisa),
             total_paisa: BigInt(rItem.totalPaisa),
+            serial_numbers:
+              restoredSerials.length > 0
+                ? (restoredSerials as unknown as Prisma.InputJsonValue)
+                : Prisma.JsonNull,
           },
         });
 
@@ -1057,6 +1105,22 @@ export class SalesService {
             referenceType: 'SALE_VOID',
             referenceId: sale.id,
             notes: `Void reversal for ${sale.invoice_number}: ${dto.reason}`,
+            userId: user.sub,
+          });
+        }
+
+        if (Array.isArray(item.serial_numbers) && item.serial_numbers.length > 0) {
+          await this.inventoryService.restoreSerialsOnReturnInternal(tx, {
+            tenantId,
+            branchId: sale.branch_id,
+            saleId: sale.id,
+            saleItemId: item.id,
+            productId: item.product_id,
+            returnQty: Number(item.quantity),
+            eventType: SerialHistoryEventType.SALE_VOIDED,
+            referenceType: 'SALE_VOID',
+            referenceId: sale.id,
+            notes: `Sale voided (${sale.invoice_number}): ${dto.reason}`,
             userId: user.sub,
           });
         }
@@ -1375,6 +1439,7 @@ export class SalesService {
         quantity: i.quantity,
         discountPaisa: i.discountPaisa ?? null,
         discountPercent: i.discountPercent ?? null,
+        ...(i.serialNumbers?.length ? { serialNumbers: i.serialNumbers } : {}),
       })),
       orderDiscountPaisa: dto.orderDiscountPaisa ?? null,
       orderDiscountPercent: dto.orderDiscountPercent ?? null,
@@ -1474,6 +1539,8 @@ export class SalesService {
         vat_rate_percent: true,
         reorder_level: true,
         is_bundle: true,
+        is_serial_tracked: true,
+        warranty_months: true,
         bundle: {
           include: {
             items: {
@@ -1575,6 +1642,7 @@ export class SalesService {
     }));
 
     const now = new Date();
+    const seenCartSerials = new Set<string>();
 
     return items.map((item) => {
       const product = productMap.get(item.productId)!;
@@ -1587,6 +1655,29 @@ export class SalesService {
             message: 'Product variant not found or does not belong to product',
           });
         }
+      }
+
+      let serialNumbers: string[] = [];
+      if (product.is_serial_tracked) {
+        serialNumbers = this.inventoryService.validateAndNormalizeSerialList(
+          item.serialNumbers ?? [],
+          item.quantity,
+          product.name,
+        );
+        for (const sn of serialNumbers) {
+          if (seenCartSerials.has(sn)) {
+            throw new BadRequestException({
+              code: ApiErrorCode.BAD_REQUEST,
+              message: `Serial/IMEI '${sn}' cannot appear multiple times in the same checkout`,
+            });
+          }
+          seenCartSerials.add(sn);
+        }
+      } else if (item.serialNumbers && item.serialNumbers.length > 0) {
+        throw new BadRequestException({
+          code: ApiErrorCode.BAD_REQUEST,
+          message: `Serial numbers provided for '${product.name}', which is not serial-tracked`,
+        });
       }
 
       const baseUnitPricePaisa = Number(variant?.selling_price ?? product.selling_price);
@@ -1649,6 +1740,9 @@ export class SalesService {
         inputDiscountPercent: item.discountPercent,
         isBundle: product.is_bundle && bundleComponents.length > 0,
         bundleComponents,
+        isSerialTracked: product.is_serial_tracked,
+        warrantyMonths: product.warranty_months,
+        serialNumbers,
       };
     });
   }
@@ -1856,6 +1950,9 @@ export class SalesService {
         discountPaisa: Number(item.discount_paisa),
         vatPaisa: Number(item.vat_paisa),
         totalPaisa: Number(item.total_paisa),
+        serialNumbers: Array.isArray(item.serial_numbers)
+          ? item.serial_numbers.map((s) => String(s))
+          : [],
       })),
       payments: sale.payments.map((p) => ({
         method: p.method,

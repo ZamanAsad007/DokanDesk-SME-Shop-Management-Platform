@@ -30,6 +30,9 @@ export const createProductSchema = z.object({
   vatRatePercent: z.coerce.number().min(0).max(100).default(0),
   reorderLevel: z.coerce.number().nonnegative().default(0),
   imageUrl: z.string().trim().max(512).optional(),
+  isSerialTracked: z.boolean().default(false),
+  warrantyMonths: z.coerce.number().int().min(0).max(120).default(0),
+  warrantyTerms: z.string().trim().max(2000).nullable().optional(),
   isActive: z.boolean().default(true),
 });
 
@@ -56,6 +59,9 @@ export const updateProductSchema = z.object({
   vatRatePercent: z.coerce.number().min(0).max(100).optional(),
   reorderLevel: z.coerce.number().nonnegative().optional(),
   imageUrl: z.string().trim().max(512).nullable().optional(),
+  isSerialTracked: z.boolean().optional(),
+  warrantyMonths: z.coerce.number().int().min(0).max(120).optional(),
+  warrantyTerms: z.string().trim().max(2000).nullable().optional(),
   isActive: z.boolean().optional(),
   priceChangeReason: z.string().trim().max(255).optional(),
 });
@@ -66,6 +72,10 @@ export const productQuerySchema = z.object({
   search: z.string().trim().optional(),
   categoryId: z.string().uuid().optional(),
   brandId: z.string().uuid().optional(),
+  isSerialTracked: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
   isActive: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')

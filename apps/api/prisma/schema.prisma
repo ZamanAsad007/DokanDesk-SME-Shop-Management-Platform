@@ -135,6 +135,9 @@ model Tenant {
   product_bundle_items  ProductBundleItem[]
   promotions            Promotion[]
   promotion_redemptions PromotionRedemption[]
+  product_serials       ProductSerial[]
+  serial_history        SerialHistory[]
+  warranty_claims       WarrantyClaim[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -231,6 +234,9 @@ model Product {
   reorder_level    Decimal          @default(0) @db.Decimal(14, 3)
   image_url        String?          @db.VarChar(512)
   is_bundle        Boolean          @default(false)
+  is_serial_tracked Boolean         @default(false)
+  warranty_months  Int              @default(0)
+  warranty_terms   String?          @db.Text
   is_active        Boolean          @default(true)
   created_at       DateTime         @default(now()) @db.Timestamptz
   updated_at       DateTime         @updatedAt @db.Timestamptz
@@ -252,6 +258,9 @@ model Product {
   delivery_challan_items DeliveryChallanItem[]
   bundle                 ProductBundle?
   bundle_component_in    ProductBundleItem[]
+  serials                ProductSerial[]
+  serial_history         SerialHistory[]
+  warranty_claims        WarrantyClaim[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -342,6 +351,9 @@ model Branch {
   quotations        Quotation[]
   sales_orders      SalesOrder[]
   delivery_challans DeliveryChallan[]
+  product_serials   ProductSerial[]
+  serial_history    SerialHistory[]
+  warranty_claims   WarrantyClaim[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -533,13 +545,14 @@ model StockTransfer {
 }
 
 model StockTransferItem {
-  id          String        @id @default(uuid()) @db.Uuid
-  tenant_id   String        @db.Uuid
-  transfer_id String        @db.Uuid
-  transfer    StockTransfer @relation(fields: [transfer_id], references: [id], onDelete: Cascade)
-  product_id  String        @db.Uuid
-  product     Product       @relation(fields: [product_id], references: [id], onDelete: Restrict)
-  quantity    Decimal       @db.Decimal(14, 3)
+  id             String        @id @default(uuid()) @db.Uuid
+  tenant_id      String        @db.Uuid
+  transfer_id    String        @db.Uuid
+  transfer       StockTransfer @relation(fields: [transfer_id], references: [id], onDelete: Cascade)
+  product_id     String        @db.Uuid
+  product        Product       @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  quantity       Decimal       @db.Decimal(14, 3)
+  serial_numbers Json?
 
   @@index([tenant_id])
   @@map("stock_transfer_items")
@@ -592,6 +605,7 @@ model Supplier {
   supplier_ledger       SupplierLedger[]
   supplier_payments     SupplierPayment[]
   purchase_returns      PurchaseReturn[]
+  product_serials       ProductSerial[]
 
   @@unique([tenant_id, name])
   @@index([tenant_id])
@@ -676,6 +690,7 @@ model PurchaseInvoice {
 
   items               PurchaseInvoiceItem[]
   returns             PurchaseReturn[]
+  product_serials     ProductSerial[]
 
   @@unique([tenant_id, supplier_id, invoice_number])
   @@index([tenant_id])
@@ -834,6 +849,8 @@ model Customer {
   sales_orders        SalesOrder[]
   delivery_challans   DeliveryChallan[]
   promotion_redemptions PromotionRedemption[]
+  product_serials     ProductSerial[]
+  warranty_claims     WarrantyClaim[]
 
   @@unique([tenant_id, phone])
   @@index([tenant_id])
@@ -1044,6 +1061,8 @@ model Sale {
   returns              SaleReturn[]
   challan_billings     DeliveryChallanBilling[]
   promotion_redemptions PromotionRedemption[]
+  product_serials      ProductSerial[]
+  warranty_claims      WarrantyClaim[]
 
   @@unique([tenant_id, branch_id, invoice_number])
   @@unique([tenant_id, idempotency_key])
@@ -1080,9 +1099,11 @@ model SaleItem {
   returned_quantity Decimal         @default(0) @db.Decimal(14, 3)
   is_bundle         Boolean         @default(false)
   bundle_components Json?
+  serial_numbers    Json?
   created_at        DateTime        @default(now()) @db.Timestamptz
 
   return_items      SaleReturnItem[]
+  serials           ProductSerial[]
 
   @@index([tenant_id])
   @@index([sale_id])
@@ -1148,6 +1169,7 @@ model SaleReturnItem {
   unit_price_paisa BigInt
   vat_paisa        BigInt     @default(0)
   total_paisa      BigInt
+  serial_numbers   Json?
   created_at       DateTime   @default(now()) @db.Timestamptz
 
   @@index([tenant_id])
@@ -1852,4 +1874,155 @@ model PromotionRedemption {
   @@index([tenant_id, promotion_id, customer_id, status])
   @@index([sale_id])
   @@map("promotion_redemptions")
+}
+
+// ================= SERIAL/IMEI TRACKING & WARRANTY (PHASE 25) =================
+
+enum SerialNumberStatus {
+  IN_STOCK
+  SOLD
+  RETURNED_TO_SUPPLIER
+  DAMAGED
+  REPLACED
+  IN_CLAIM
+}
+
+enum SerialHistoryEventType {
+  PURCHASE_RECEIVED
+  OPENING_STOCK
+  MANUAL_INTAKE
+  SOLD
+  SALE_RETURNED
+  SALE_VOIDED
+  PURCHASE_RETURNED
+  TRANSFERRED
+  DAMAGED
+  CLAIM_RECEIVED
+  CLAIM_DIAGNOSED
+  CLAIM_REPAIRED
+  CLAIM_REPLACED
+  CLAIM_DELIVERED
+  CLAIM_REJECTED
+}
+
+enum WarrantyClaimStatus {
+  RECEIVED
+  DIAGNOSED
+  REPAIRED
+  REPLACED
+  DELIVERED
+  REJECTED
+}
+
+model ProductSerial {
+  id                  String             @id @default(uuid()) @db.Uuid
+  tenant_id           String             @db.Uuid
+  tenant              Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  product_id          String             @db.Uuid
+  product             Product            @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  branch_id           String             @db.Uuid
+  branch              Branch             @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  serial_number       String             @db.VarChar(128)
+  imei_secondary      String?            @db.VarChar(128)
+  status              SerialNumberStatus @default(IN_STOCK)
+  supplier_id         String?            @db.Uuid
+  supplier            Supplier?          @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
+  purchase_invoice_id String?            @db.Uuid
+  purchase_invoice    PurchaseInvoice?   @relation(fields: [purchase_invoice_id], references: [id], onDelete: SetNull)
+  cost_price_paisa    BigInt             @default(0)
+  sale_id             String?            @db.Uuid
+  sale                Sale?              @relation(fields: [sale_id], references: [id], onDelete: SetNull)
+  sale_item_id        String?            @db.Uuid
+  sale_item           SaleItem?          @relation(fields: [sale_item_id], references: [id], onDelete: SetNull)
+  customer_id         String?            @db.Uuid
+  customer            Customer?          @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  received_at         DateTime           @default(now()) @db.Timestamptz
+  sold_at             DateTime?          @db.Timestamptz
+  warranty_months     Int                @default(0)
+  warranty_start_at   DateTime?          @db.Timestamptz
+  warranty_end_at     DateTime?          @db.Timestamptz
+  notes               String?            @db.Text
+  created_by          String?            @db.Uuid
+  created_at          DateTime           @default(now()) @db.Timestamptz
+  updated_at          DateTime           @updatedAt @db.Timestamptz
+
+  history             SerialHistory[]
+  warranty_claims     WarrantyClaim[]    @relation("ClaimSerial")
+  replaced_in_claims  WarrantyClaim[]    @relation("ClaimReplacementSerial")
+
+  @@unique([tenant_id, serial_number])
+  @@index([tenant_id, product_id, branch_id, status])
+  @@index([tenant_id, sale_id])
+  @@index([tenant_id, customer_id])
+  @@index([tenant_id, status])
+  @@map("product_serials")
+}
+
+model SerialHistory {
+  id             String                 @id @default(uuid()) @db.Uuid
+  tenant_id      String                 @db.Uuid
+  tenant         Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  serial_id      String                 @db.Uuid
+  serial         ProductSerial          @relation(fields: [serial_id], references: [id], onDelete: Cascade)
+  product_id     String                 @db.Uuid
+  product        Product                @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  branch_id      String?                @db.Uuid
+  branch         Branch?                @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  event_type     SerialHistoryEventType
+  reference_type String?                @db.VarChar(64)
+  reference_id   String?                @db.VarChar(128)
+  customer_id    String?                @db.Uuid
+  supplier_id    String?                @db.Uuid
+  notes          String?                @db.Text
+  metadata       Json?
+  created_by     String?                @db.Uuid
+  created_at     DateTime               @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, serial_id, created_at])
+  @@index([tenant_id, product_id, created_at])
+  @@map("serial_history")
+}
+
+model WarrantyClaim {
+  id                    String              @id @default(uuid()) @db.Uuid
+  tenant_id             String              @db.Uuid
+  tenant                Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id             String              @db.Uuid
+  branch                Branch              @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  claim_number          String              @db.VarChar(64)
+  serial_id             String              @db.Uuid
+  serial                ProductSerial       @relation("ClaimSerial", fields: [serial_id], references: [id], onDelete: Restrict)
+  product_id            String              @db.Uuid
+  product               Product             @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  customer_id           String?             @db.Uuid
+  customer              Customer?           @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  sale_id               String?             @db.Uuid
+  sale                  Sale?               @relation(fields: [sale_id], references: [id], onDelete: SetNull)
+  replacement_serial_id String?             @db.Uuid
+  replacement_serial    ProductSerial?      @relation("ClaimReplacementSerial", fields: [replacement_serial_id], references: [id], onDelete: SetNull)
+  status                WarrantyClaimStatus @default(RECEIVED)
+  is_under_warranty     Boolean             @default(true)
+  customer_name         String?             @db.VarChar(128)
+  customer_phone        String?             @db.VarChar(32)
+  issue_description     String              @db.Text
+  diagnosis_notes       String?             @db.Text
+  resolution_notes      String?             @db.Text
+  repair_cost_paisa     BigInt              @default(0)
+  parts_cost_paisa      BigInt              @default(0)
+  customer_charge_paisa BigInt              @default(0)
+  received_at           DateTime            @default(now()) @db.Timestamptz
+  diagnosed_at          DateTime?           @db.Timestamptz
+  resolved_at           DateTime?           @db.Timestamptz
+  delivered_at          DateTime?           @db.Timestamptz
+  received_by           String?             @db.Uuid
+  updated_by            String?             @db.Uuid
+  created_at            DateTime            @default(now()) @db.Timestamptz
+  updated_at            DateTime            @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, claim_number])
+  @@index([tenant_id, status])
+  @@index([tenant_id, serial_id])
+  @@index([tenant_id, customer_id])
+  @@index([tenant_id, customer_phone])
+  @@map("warranty_claims")
 }

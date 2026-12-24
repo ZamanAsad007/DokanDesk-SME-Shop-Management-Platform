@@ -395,6 +395,7 @@ export class CatalogService {
       tenant_id: tenantId,
       ...(query.categoryId ? { category_id: query.categoryId } : {}),
       ...(query.brandId ? { brand_id: query.brandId } : {}),
+      ...(query.isSerialTracked !== undefined ? { is_serial_tracked: query.isSerialTracked } : {}),
       ...(query.isActive !== undefined ? { is_active: query.isActive } : {}),
     };
 
@@ -447,6 +448,9 @@ export class CatalogService {
         reorderLevel: Number(p.reorder_level),
         imageUrl: p.image_url,
         isBundle: p.is_bundle,
+        isSerialTracked: p.is_serial_tracked,
+        warrantyMonths: p.warranty_months,
+        warrantyTerms: p.warranty_terms,
         isActive: p.is_active,
         category: p.category ? { id: p.category.id, name: p.category.name } : null,
         brand: p.brand ? { id: p.brand.id, name: p.brand.name } : null,
@@ -518,6 +522,9 @@ export class CatalogService {
       reorderLevel: Number(product.reorder_level),
       imageUrl: product.image_url,
       isBundle: product.is_bundle,
+      isSerialTracked: product.is_serial_tracked,
+      warrantyMonths: product.warranty_months,
+      warrantyTerms: product.warranty_terms,
       isActive: product.is_active,
       bundleItems: product.bundle
         ? product.bundle.items.map((bi) => ({
@@ -623,6 +630,9 @@ export class CatalogService {
           vat_rate_percent: dto.vatRatePercent,
           reorder_level: dto.reorderLevel,
           image_url: dto.imageUrl,
+          is_serial_tracked: dto.isSerialTracked,
+          warranty_months: dto.warrantyMonths,
+          warranty_terms: dto.warrantyTerms ?? null,
           is_active: dto.isActive,
         },
       });
@@ -718,6 +728,13 @@ export class CatalogService {
       }
     }
 
+    if (dto.isSerialTracked && product.is_bundle) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Bundle products cannot be marked as serial-tracked',
+      });
+    }
+
     const priceChanged =
       (dto.costPricePaisa !== undefined && BigInt(dto.costPricePaisa) !== product.cost_price) ||
       (dto.sellingPricePaisa !== undefined &&
@@ -744,6 +761,11 @@ export class CatalogService {
           ...(dto.vatRatePercent !== undefined ? { vat_rate_percent: dto.vatRatePercent } : {}),
           ...(dto.reorderLevel !== undefined ? { reorder_level: dto.reorderLevel } : {}),
           ...(dto.imageUrl !== undefined ? { image_url: dto.imageUrl } : {}),
+          ...(dto.isSerialTracked !== undefined
+            ? { is_serial_tracked: dto.isSerialTracked }
+            : {}),
+          ...(dto.warrantyMonths !== undefined ? { warranty_months: dto.warrantyMonths } : {}),
+          ...(dto.warrantyTerms !== undefined ? { warranty_terms: dto.warrantyTerms } : {}),
           ...(dto.isActive !== undefined ? { is_active: dto.isActive } : {}),
         },
       });
