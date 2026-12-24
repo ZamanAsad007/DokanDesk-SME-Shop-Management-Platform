@@ -56,6 +56,7 @@ export function SaleDetailPage() {
 
   const [returnOpen, setReturnOpen] = useState(false);
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
+  const [returnSerials, setReturnSerials] = useState<Record<string, string[]>>({});
   const [returnReason, setReturnReason] = useState('');
   const [refundMethod, setRefundMethod] = useState<RefundMethod>('AUTO');
 
@@ -79,10 +80,20 @@ export function SaleDetailPage() {
     mutationFn: () => {
       if (!saleQuery.data) throw new Error('Sale not loaded');
       const items = saleQuery.data.items
-        .map((item) => ({
-          saleItemId: item.id,
-          quantity: Number(returnQuantities[item.id] || 0),
-        }))
+        .map((item) => {
+          const selectedSerials = returnSerials[item.id] ?? [];
+          const hasSerials = Array.isArray(item.serial_numbers) && item.serial_numbers.length > 0;
+          const quantity = hasSerials
+            ? selectedSerials.length
+            : Number(returnQuantities[item.id] || 0);
+          return {
+            saleItemId: item.id,
+            quantity,
+            ...(hasSerials && selectedSerials.length > 0
+              ? { serialNumbers: selectedSerials }
+              : {}),
+          };
+        })
         .filter((i) => i.quantity > 0);
 
       if (items.length === 0) {
@@ -151,10 +162,13 @@ export function SaleDetailPage() {
   const openReturnDialog = () => {
     if (!saleQuery.data) return;
     const init: Record<string, number> = {};
+    const initSerials: Record<string, string[]> = {};
     saleQuery.data.items.forEach((item) => {
       init[item.id] = 0;
+      initSerials[item.id] = [];
     });
     setReturnQuantities(init);
+    setReturnSerials(initSerials);
     setReturnReason('');
     setRefundMethod('AUTO');
     setReturnOpen(true);
@@ -327,6 +341,15 @@ export function SaleDetailPage() {
                 <TableCell>
                   <div className="font-medium">{item.product_name}</div>
                   <div className="text-xs text-muted-foreground">{item.sku}</div>
+                  {item.serial_numbers && item.serial_numbers.length > 0 ? (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {item.serial_numbers.map((sn) => (
+                        <Badge key={sn} variant="outline" className="font-mono text-[10px]">
+                          S/N: {sn}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : null}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{item.quantity}</TableCell>
                 <TableCell className="text-right tabular-nums">
@@ -519,6 +542,19 @@ export function SaleDetailPage() {
                 <TableBody>
                   {sale.items.map((item) => {
                     const remaining = Math.max(0, item.quantity - item.returned_quantity);
+                    const hasSerials =
+                      Array.isArray(item.serial_numbers) && item.serial_numbers.length > 0;
+                    const alreadyReturnedSet = new Set(
+                      (sale.returns ?? [])
+                        .flatMap((r) => r.items ?? [])
+                        .filter((ri) => ri.sale_item_id === item.id)
+                        .flatMap((ri) => ri.serial_numbers ?? []),
+                    );
+                    const returnableSerials = (item.serial_numbers ?? []).filter(
+                      (sn) => !alreadyReturnedSet.has(sn),
+                    );
+                    const checkedSerials = returnSerials[item.id] ?? [];
+
                     return (
                       <TableRow key={item.id}>
                         <TableCell>
@@ -526,6 +562,36 @@ export function SaleDetailPage() {
                           <div className="text-xs text-muted-foreground">
                             Unit: <MoneyDisplay paisa={item.unit_price_paisa} />
                           </div>
+                          {hasSerials ? (
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {returnableSerials.map((sn) => {
+                                const selected = checkedSerials.includes(sn);
+                                return (
+                                  <button
+                                    key={sn}
+                                    type="button"
+                                    onClick={() => {
+                                      const next = selected
+                                        ? checkedSerials.filter((s) => s !== sn)
+                                        : [...checkedSerials, sn];
+                                      setReturnSerials((prev) => ({ ...prev, [item.id]: next }));
+                                      setReturnQuantities((prev) => ({
+                                        ...prev,
+                                        [item.id]: next.length,
+                                      }));
+                                    }}
+                                    className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+                                      selected
+                                        ? 'border-primary bg-primary text-primary-foreground'
+                                        : 'bg-background hover:bg-muted'
+                                    }`}
+                                  >
+                                    {sn}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : null}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{remaining}</TableCell>
                         <TableCell className="text-right">
@@ -534,9 +600,9 @@ export function SaleDetailPage() {
                             min={0}
                             max={remaining}
                             step="1"
-                            disabled={remaining <= 0}
+                            disabled={remaining <= 0 || hasSerials}
                             aria-label={`Return quantity for ${item.product_name}`}
-                            value={returnQuantities[item.id] ?? 0}
+                            value={hasSerials ? checkedSerials.length : (returnQuantities[item.id] ?? 0)}
                             onChange={(e) =>
                               setReturnQuantities((prev) => ({
                                 ...prev,

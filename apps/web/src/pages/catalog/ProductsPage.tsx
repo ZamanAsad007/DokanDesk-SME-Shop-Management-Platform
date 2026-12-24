@@ -79,6 +79,9 @@ const productFormSchema = z.object({
   mrp: z.union([z.coerce.number().min(0), z.literal('')]).optional(),
   vatRatePercent: z.coerce.number().min(0).max(100).default(0),
   reorderLevel: z.coerce.number().min(0).default(0),
+  isSerialTracked: z.boolean().default(false),
+  warrantyMonths: z.coerce.number().int().min(0).max(120).default(0),
+  warrantyTerms: z.string().trim().max(2000).optional(),
   isActive: z.boolean().default(true),
   priceChangeReason: z.string().trim().max(255).optional(),
 });
@@ -163,6 +166,9 @@ export function ProductsPage() {
       mrp: '',
       vatRatePercent: 0,
       reorderLevel: 0,
+      isSerialTracked: false,
+      warrantyMonths: 0,
+      warrantyTerms: '',
       isActive: true,
       priceChangeReason: '',
     },
@@ -184,6 +190,9 @@ export function ProductsPage() {
       mrp: '',
       vatRatePercent: 0,
       reorderLevel: 5,
+      isSerialTracked: false,
+      warrantyMonths: 0,
+      warrantyTerms: '',
       isActive: true,
       priceChangeReason: '',
     });
@@ -205,6 +214,9 @@ export function ProductsPage() {
       mrp: product.mrpPaisa !== null ? fromPaisa(product.mrpPaisa) : '',
       vatRatePercent: product.vatRatePercent,
       reorderLevel: product.reorderLevel,
+      isSerialTracked: Boolean(product.isSerialTracked),
+      warrantyMonths: product.warrantyMonths ?? 0,
+      warrantyTerms: product.warrantyTerms ?? '',
       isActive: product.isActive,
       priceChangeReason: '',
     });
@@ -227,6 +239,9 @@ export function ProductsPage() {
           values.mrp !== '' && values.mrp !== undefined ? toPaisa(values.mrp) : undefined,
         vatRatePercent: values.vatRatePercent,
         reorderLevel: values.reorderLevel,
+        isSerialTracked: values.isSerialTracked,
+        warrantyMonths: values.warrantyMonths,
+        warrantyTerms: values.warrantyTerms || undefined,
         isActive: values.isActive,
       };
 
@@ -238,6 +253,7 @@ export function ProductsPage() {
           categoryId: values.categoryId && values.categoryId !== 'none' ? values.categoryId : null,
           brandId: values.brandId && values.brandId !== 'none' ? values.brandId : null,
           mrpPaisa: values.mrp !== '' && values.mrp !== undefined ? toPaisa(values.mrp) : null,
+          warrantyTerms: values.warrantyTerms ? values.warrantyTerms : null,
           priceChangeReason: values.priceChangeReason || undefined,
         });
       }
@@ -310,7 +326,19 @@ export function ProductsPage() {
         const p = row.original;
         return (
           <div>
-            <p className="font-medium text-foreground">{p.name}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="font-medium text-foreground">{p.name}</p>
+              {p.isSerialTracked ? (
+                <Badge variant="outline" className="text-[10px]">
+                  Serial/IMEI
+                </Badge>
+              ) : null}
+              {p.warrantyMonths && p.warrantyMonths > 0 ? (
+                <Badge variant="secondary" className="text-[10px]">
+                  {p.warrantyMonths}m Warranty
+                </Badge>
+              ) : null}
+            </div>
             <p className="text-xs text-muted-foreground">
               SKU: {p.sku}
               {p.barcode ? ` · Barcode: ${p.barcode}` : ''}
@@ -741,6 +769,43 @@ export function ProductsPage() {
             <div className="space-y-1.5">
               <Label htmlFor="description">Description</Label>
               <Textarea id="description" rows={2} {...form.register('description')} />
+            </div>
+
+            <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">
+              <div className="flex items-center justify-between gap-2 sm:col-span-2">
+                <div>
+                  <Label htmlFor="isSerialTracked">Serial / IMEI Tracking</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Require capturing unique serial/IMEI numbers on purchase and POS sale.
+                  </p>
+                </div>
+                <Switch
+                  id="isSerialTracked"
+                  checked={form.watch('isSerialTracked')}
+                  onCheckedChange={(checked) => form.setValue('isSerialTracked', checked)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="warrantyMonths">Warranty Policy (Months)</Label>
+                <Input
+                  id="warrantyMonths"
+                  type="number"
+                  min="0"
+                  max="120"
+                  step="1"
+                  {...form.register('warrantyMonths')}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="warrantyTerms">Warranty Terms (optional)</Label>
+                <Input
+                  id="warrantyTerms"
+                  placeholder="e.g. Manufacturer defects only"
+                  {...form.register('warrantyTerms')}
+                />
+              </div>
             </div>
 
             <div className="flex items-center justify-between rounded-md border p-3">

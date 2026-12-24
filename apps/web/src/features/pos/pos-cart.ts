@@ -31,6 +31,9 @@ export interface PosCartItem {
   appliedPriceListName?: string | null;
   promoDiscountPaisa?: number;
   isBundle?: boolean;
+  isSerialTracked?: boolean;
+  warrantyMonths?: number;
+  serialNumbers?: string[];
   productVatRatePercent: number;
   quantity: number;
   discount: PosDiscountConfig;
@@ -70,6 +73,9 @@ export function productToCartItem(product: ProductListItem, quantity = 1): PosCa
     appliedPriceListName: null,
     promoDiscountPaisa: 0,
     isBundle: Boolean(product.isBundle),
+    isSerialTracked: Boolean(product.isSerialTracked),
+    warrantyMonths: product.warrantyMonths ?? 0,
+    serialNumbers: [],
     productVatRatePercent: product.vatRatePercent,
     quantity,
     discount: { mode: 'NONE', value: 0 },
@@ -113,6 +119,9 @@ export function toCheckoutItems(items: PosCartItem[]): CheckoutItemInput[] {
     productId: item.productId,
     ...(item.variantId ? { variantId: item.variantId } : {}),
     quantity: item.quantity,
+    ...(item.serialNumbers && item.serialNumbers.length > 0
+      ? { serialNumbers: item.serialNumbers }
+      : {}),
     ...discountConfigToDtoFields(item.discount),
   }));
 }

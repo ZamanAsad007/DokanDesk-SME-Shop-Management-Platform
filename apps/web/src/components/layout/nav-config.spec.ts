@@ -23,6 +23,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Cash Book & P&L');
     expect(labels).toContain('Sales History');
     expect(labels).toContain('Shifts & Register');
+    expect(labels).toContain('Warranty Desk');
     expect(labels).toContain('Customers');
     expect(labels).toContain('Due Aging');
     expect(labels).toContain('Suppliers & Payables');
@@ -30,6 +31,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Products');
     expect(labels).toContain('CSV Import / Export');
     expect(labels).toContain('Stock Levels');
+    expect(labels).toContain('Serial / IMEI Registry');
     expect(labels).toContain('Shop Profile');
     expect(labels).toContain('Staff & Roles');
     expect(labels).toContain('Branches');
@@ -53,6 +55,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).not.toContain('Cash Book & P&L');
     expect(labels).toContain('Sales History');
     expect(labels).toContain('Shifts & Register');
+    expect(labels).toContain('Warranty Desk');
     expect(labels).toContain('Customers');
     expect(labels).toContain('Products');
     expect(labels).not.toContain('Suppliers & Payables');
@@ -75,6 +78,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Products');
     expect(labels).toContain('CSV Import / Export');
     expect(labels).toContain('Stock Levels');
+    expect(labels).toContain('Serial / IMEI Registry');
     expect(labels).toContain('Adjustments & Transfers');
     expect(labels).not.toContain('Shop Profile');
     expect(labels).not.toContain('Staff & Roles');

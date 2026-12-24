@@ -475,4 +475,79 @@ describe('PosPage', () => {
     await screen.findByLabelText(/applied promotions/i);
     expect(screen.getByText(/10% Grains Promo \(GRAINS10\)/i)).toBeInTheDocument();
   });
+
+  it('requires choosing an available serial number for serial-tracked products before checkout', async () => {
+    const serializedProduct: ProductListItem = {
+      id: '55555555-5555-4555-8555-555555555555',
+      name: 'SmartPhone Z1',
+      sku: 'SP-Z1',
+      barcode: '8905555555555',
+      description: null,
+      costPricePaisa: 100000,
+      sellingPricePaisa: 120000,
+      mrpPaisa: 125000,
+      vatRatePercent: 0,
+      reorderLevel: 2,
+      imageUrl: null,
+      isSerialTracked: true,
+      warrantyMonths: 12,
+      isActive: true,
+      category: null,
+      brand: null,
+      unit: { id: 'u-1', name: 'Piece', code: 'pc' },
+      variantsCount: 0,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+
+    vi.spyOn(catalogApi, 'listProducts').mockResolvedValue({
+      products: [serializedProduct],
+      meta: { total: 1, page: 1, limit: 48, totalPages: 1 },
+    });
+    vi.spyOn(inventoryApi, 'listAvailableSerials').mockResolvedValue({
+      items: [
+        {
+          id: 'ser-1',
+          serial_number: 'IMEI-Z1-001',
+          branch_id: 'branch-1',
+          product_id: serializedProduct.id,
+          received_at: '2026-12-01T00:00:00Z',
+        },
+        {
+          id: 'ser-2',
+          serial_number: 'IMEI-Z1-002',
+          branch_id: 'branch-1',
+          product_id: serializedProduct.id,
+          received_at: '2026-12-02T00:00:00Z',
+        },
+      ],
+    });
+    const checkoutSpy = vi
+      .spyOn(salesApi, 'checkout')
+      .mockResolvedValue({ ...sampleSale, total_paisa: 120000, paid_paisa: 120000 });
+
+    const user = userEvent.setup();
+    renderPosPage();
+
+    // Clicking serial-tracked product opens SerialPickerDialog
+    await user.click(await screen.findByText('SmartPhone Z1'));
+    expect(await screen.findByText(/Select Serial \/ IMEI/i)).toBeInTheDocument();
+
+    // Select IMEI-Z1-001 and confirm
+    await user.click(await screen.findByRole('button', { name: 'IMEI-Z1-001' }));
+    await user.click(screen.getByRole('button', { name: /confirm \(1\/1\)/i }));
+
+    // Proceed to payment & checkout
+    await user.click(screen.getByRole('button', { name: /pay & checkout/i }));
+    await user.click(await screen.findByRole('button', { name: /complete sale/i }));
+
+    await waitFor(() => {
+      expect(checkoutSpy).toHaveBeenCalledTimes(1);
+      expect(checkoutSpy.mock.calls[0][0].items[0]).toMatchObject({
+        productId: serializedProduct.id,
+        quantity: 1,
+        serialNumbers: ['IMEI-Z1-001'],
+      });
+    });
+  });
 });

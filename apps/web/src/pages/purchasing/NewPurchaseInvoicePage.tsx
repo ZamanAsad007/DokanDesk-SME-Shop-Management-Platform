@@ -6,9 +6,11 @@ import {
   PurchaseInvoiceStatus,
   calculatePurchaseInvoiceTotals,
   fromPaisa,
+  normalizeSerialNumber,
+  parseSerialInputBatch,
   toPaisa,
 } from '@dokandesk/shared';
-import { ArrowLeft, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, QrCode, Search, Trash2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { branchesApi, catalogApi, purchasingApi } from '@/lib/endpoints';
@@ -16,6 +18,7 @@ import { formatApiError } from '@/lib/api-client';
 import type { ProductListItem } from '@/lib/types';
 import { PageHeader } from '@/components/shared/page-header';
 import { MoneyDisplay } from '@/components/shared/money-display';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -44,6 +47,11 @@ interface InvoiceLineDraft {
   unitCode: string;
   quantity: number;
   unitCost: string;
+  isSerialTracked: boolean;
+  serialNumbers: string[];
+  serialScanInput: string;
+  bulkSerialInput: string;
+  showBulkBox: boolean;
 }
 
 export function NewPurchaseInvoicePage() {
@@ -114,6 +122,11 @@ export function NewPurchaseInvoicePage() {
           unitCode: product.unit.code,
           quantity: 1,
           unitCost: String(fromPaisa(product.costPricePaisa)),
+          isSerialTracked: Boolean(product.isSerialTracked),
+          serialNumbers: [],
+          serialScanInput: '',
+          bulkSerialInput: '',
+          showBulkBox: false,
         },
       ];
     });
@@ -151,6 +164,62 @@ export function NewPurchaseInvoicePage() {
     });
   }, [lines, discountAmount, taxAmount, shippingAmount]);
 
+  const addSingleSerial = (productId: string, rawSerial: string) => {
+    const normalized = normalizeSerialNumber(rawSerial);
+    if (!normalized) return;
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.productId !== productId) return l;
+        if (l.serialNumbers.includes(normalized)) {
+          toast.warning(`Serial ${normalized} already added on this line`);
+          return { ...l, serialScanInput: '' };
+        }
+        const nextSerials = [...l.serialNumbers, normalized];
+        return {
+          ...l,
+          serialNumbers: nextSerials,
+          quantity: Math.max(l.quantity, nextSerials.length),
+          serialScanInput: '',
+        };
+      }),
+    );
+  };
+
+  const applyBulkSerials = (productId: string, rawText: string) => {
+    const parsed = parseSerialInputBatch(rawText);
+    if (parsed.invalid.length > 0) {
+      toast.error(`Ignored invalid serial(s): ${parsed.invalid.slice(0, 3).join(', ')}`);
+    }
+    if (parsed.duplicates.length > 0) {
+      toast.warning(`Skipped duplicate serial(s): ${parsed.duplicates.slice(0, 3).join(', ')}`);
+    }
+    if (parsed.serials.length === 0) return;
+
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.productId !== productId) return l;
+        const merged = Array.from(new Set([...l.serialNumbers, ...parsed.serials]));
+        return {
+          ...l,
+          serialNumbers: merged,
+          quantity: Math.max(l.quantity, merged.length),
+          bulkSerialInput: '',
+          showBulkBox: false,
+        };
+      }),
+    );
+    toast.success(`Added ${parsed.serials.length} serial(s)`);
+  };
+
+  const handleSerialCsvUpload = (productId: string, file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      applyBulkSerials(productId, String(reader.result || ''));
+    };
+    reader.readAsText(file);
+  };
+
   const createMutation = useMutation({
     mutationFn: () => {
       if (!supplierId) throw new Error('Please select a supplier');
@@ -158,10 +227,28 @@ export function NewPurchaseInvoicePage() {
       if (!invoiceNumber.trim()) throw new Error('Invoice number is required');
       if (lines.length === 0) throw new Error('Add at least one product line');
 
+      if (status === PurchaseInvoiceStatus.RECEIVED) {
+        for (const l of lines) {
+          if (l.isSerialTracked) {
+            if (!Number.isInteger(l.quantity) || l.quantity <= 0) {
+              throw new Error(`Quantity for ${l.name} must be a whole number`);
+            }
+            if (l.serialNumbers.length !== l.quantity) {
+              throw new Error(
+                `${l.name} requires ${l.quantity} serial/IMEI number(s) (currently ${l.serialNumbers.length})`,
+              );
+            }
+          }
+        }
+      }
+
       const items = lines.map((l) => ({
         productId: l.productId,
         quantity: Number(l.quantity),
         unitCostPaisa: toPaisa(Number(l.unitCost) || 0),
+        ...(l.isSerialTracked && l.serialNumbers.length > 0
+          ? { serialNumbers: l.serialNumbers }
+          : {}),
       }));
 
       if (items.some((i) => i.quantity <= 0)) {
@@ -364,69 +451,218 @@ export function NewPurchaseInvoicePage() {
                       </TableRow>
                     ) : (
                       lines.map((line, index) => (
-                        <TableRow key={line.productId}>
-                          <TableCell>
-                            <div className="font-medium">{line.name}</div>
-                            <div className="text-xs text-muted-foreground">
-                              {line.sku} · {line.unitCode}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Input
-                              type="number"
-                              min="0.01"
-                              step="1"
-                              aria-label={`Quantity for ${line.name}`}
-                              value={line.quantity}
-                              onChange={(e) =>
-                                setLines((prev) =>
-                                  prev.map((l) =>
-                                    l.productId === line.productId
-                                      ? { ...l, quantity: Number(e.target.value) || 0 }
-                                      : l,
-                                  ),
-                                )
-                              }
-                              className="h-8 text-right"
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <Input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              aria-label={`Unit cost for ${line.name}`}
-                              value={line.unitCost}
-                              onChange={(e) =>
-                                setLines((prev) =>
-                                  prev.map((l) =>
-                                    l.productId === line.productId
-                                      ? { ...l, unitCost: e.target.value }
-                                      : l,
-                                  ),
-                                )
-                              }
-                              className="h-8 text-right"
-                            />
-                          </TableCell>
-                          <TableCell className="text-right font-medium">
-                            <MoneyDisplay paisa={totals.lineTotals[index] ?? 0} />
-                          </TableCell>
-                          <TableCell>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() =>
-                                setLines((prev) =>
-                                  prev.filter((l) => l.productId !== line.productId),
-                                )
-                              }
-                            >
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
+                        <>
+                          <TableRow key={line.productId}>
+                            <TableCell>
+                              <div className="flex items-center gap-1.5 font-medium">
+                                {line.name}
+                                {line.isSerialTracked ? (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    Serials {line.serialNumbers.length}/{line.quantity}
+                                  </Badge>
+                                ) : null}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {line.sku} · {line.unitCode}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Input
+                                type="number"
+                                min={line.isSerialTracked ? '1' : '0.01'}
+                                step="1"
+                                aria-label={`Quantity for ${line.name}`}
+                                value={line.quantity}
+                                onChange={(e) =>
+                                  setLines((prev) =>
+                                    prev.map((l) =>
+                                      l.productId === line.productId
+                                        ? { ...l, quantity: Number(e.target.value) || 0 }
+                                        : l,
+                                    ),
+                                  )
+                                }
+                                className="h-8 text-right"
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                aria-label={`Unit cost for ${line.name}`}
+                                value={line.unitCost}
+                                onChange={(e) =>
+                                  setLines((prev) =>
+                                    prev.map((l) =>
+                                      l.productId === line.productId
+                                        ? { ...l, unitCost: e.target.value }
+                                        : l,
+                                    ),
+                                  )
+                                }
+                                className="h-8 text-right"
+                              />
+                            </TableCell>
+                            <TableCell className="text-right font-medium">
+                              <MoneyDisplay paisa={totals.lineTotals[index] ?? 0} />
+                            </TableCell>
+                            <TableCell>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() =>
+                                  setLines((prev) =>
+                                    prev.filter((l) => l.productId !== line.productId),
+                                  )
+                                }
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                          {line.isSerialTracked ? (
+                            <TableRow key={`${line.productId}-serials`} className="bg-muted/20">
+                              <TableCell colSpan={5} className="space-y-2 py-2.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <div className="relative flex-1 min-w-[200px]">
+                                    <QrCode className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                                    <Input
+                                      placeholder="Scan or type serial/IMEI and press Enter..."
+                                      aria-label={`Scan serial for ${line.name}`}
+                                      className="h-8 pl-8 text-xs"
+                                      value={line.serialScanInput}
+                                      onChange={(e) =>
+                                        setLines((prev) =>
+                                          prev.map((l) =>
+                                            l.productId === line.productId
+                                              ? { ...l, serialScanInput: e.target.value }
+                                              : l,
+                                          ),
+                                        )
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          addSingleSerial(line.productId, line.serialScanInput);
+                                        }
+                                      }}
+                                    />
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 text-xs"
+                                    onClick={() =>
+                                      addSingleSerial(line.productId, line.serialScanInput)
+                                    }
+                                  >
+                                    Add
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 text-xs"
+                                    onClick={() =>
+                                      setLines((prev) =>
+                                        prev.map((l) =>
+                                          l.productId === line.productId
+                                            ? { ...l, showBulkBox: !l.showBulkBox }
+                                            : l,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    Paste / Bulk
+                                  </Button>
+                                  <label className="cursor-pointer">
+                                    <input
+                                      type="file"
+                                      accept=".csv,.txt"
+                                      className="hidden"
+                                      onChange={(e) =>
+                                        handleSerialCsvUpload(line.productId, e.target.files?.[0])
+                                      }
+                                    />
+                                    <span className="inline-flex h-8 items-center gap-1 rounded-md border bg-background px-2.5 text-xs font-medium hover:bg-accent">
+                                      <Upload className="h-3.5 w-3.5" />
+                                      CSV
+                                    </span>
+                                  </label>
+                                </div>
+
+                                {line.showBulkBox ? (
+                                  <div className="space-y-1.5 rounded-md border bg-background p-2">
+                                    <Textarea
+                                      rows={3}
+                                      placeholder="Paste serial/IMEI numbers separated by newlines, commas, or tabs..."
+                                      className="font-mono text-xs"
+                                      value={line.bulkSerialInput}
+                                      onChange={(e) =>
+                                        setLines((prev) =>
+                                          prev.map((l) =>
+                                            l.productId === line.productId
+                                              ? { ...l, bulkSerialInput: e.target.value }
+                                              : l,
+                                          ),
+                                        )
+                                      }
+                                    />
+                                    <div className="flex justify-end gap-2">
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        className="h-7 text-xs"
+                                        onClick={() =>
+                                          applyBulkSerials(line.productId, line.bulkSerialInput)
+                                        }
+                                      >
+                                        Import Serials
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : null}
+
+                                {line.serialNumbers.length > 0 ? (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {line.serialNumbers.map((sn) => (
+                                      <Badge
+                                        key={sn}
+                                        variant="secondary"
+                                        className="gap-1 font-mono text-[11px]"
+                                      >
+                                        {sn}
+                                        <button
+                                          type="button"
+                                          aria-label={`Remove serial ${sn}`}
+                                          onClick={() =>
+                                            setLines((prev) =>
+                                              prev.map((l) =>
+                                                l.productId === line.productId
+                                                  ? {
+                                                      ...l,
+                                                      serialNumbers: l.serialNumbers.filter(
+                                                        (s) => s !== sn,
+                                                      ),
+                                                    }
+                                                  : l,
+                                              ),
+                                            )
+                                          }
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </button>
+                                      </Badge>
+                                    ))}
+                                  </div>
+                                ) : null}
+                              </TableCell>
+                            </TableRow>
+                          ) : null}
+                        </>
                       ))
                     )}
                   </TableBody>
