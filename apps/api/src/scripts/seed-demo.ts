@@ -1122,6 +1122,64 @@ export async function runDemoSeed(prisma: PrismaClient): Promise<{
     },
   });
 
+  // 8. Sample Serial-Tracked Product & Warranty Claim (Phase 25)
+  const phoneProduct = await prisma.product.create({
+    data: {
+      tenant_id: tenant.id,
+      category_id: catBeverages.id,
+      brand_id: brandFresh.id,
+      unit_id: pcsUnit.id,
+      name: 'Demo Pro Smartphone 128GB',
+      sku: 'DEMO-PHONE-128',
+      barcode: '890100000128',
+      cost_price: BigInt(1_800_000),
+      selling_price: BigInt(2_200_000),
+      vat_rate_percent: new Prisma.Decimal(5),
+      reorder_level: new Prisma.Decimal(2),
+      is_serial_tracked: true,
+      warranty_months: 12,
+      warranty_terms: '12 months official warranty covering hardware defects.',
+    },
+  });
+
+  await prisma.stockLevel.create({
+    data: {
+      tenant_id: tenant.id,
+      branch_id: mainBranch.id,
+      product_id: phoneProduct.id,
+      current_quantity: new Prisma.Decimal(2),
+      reorder_point: new Prisma.Decimal(2),
+    },
+  });
+
+  const demoSerials = ['DEMO-IMEI-0001', 'DEMO-IMEI-0002'];
+  for (const sn of demoSerials) {
+    const createdSerial = await prisma.productSerial.create({
+      data: {
+        tenant_id: tenant.id,
+        product_id: phoneProduct.id,
+        branch_id: mainBranch.id,
+        serial_number: sn,
+        status: 'IN_STOCK',
+        cost_price_paisa: BigInt(1_800_000),
+        created_by: owner.id,
+      },
+    });
+    await prisma.serialHistory.create({
+      data: {
+        tenant_id: tenant.id,
+        serial_id: createdSerial.id,
+        product_id: phoneProduct.id,
+        branch_id: mainBranch.id,
+        event_type: 'OPENING_STOCK',
+        reference_type: 'DEMO_SEED',
+        reference_id: createdSerial.id,
+        notes: 'Initial demo stock',
+        created_by: owner.id,
+      },
+    });
+  }
+
   console.log(
     `Demo seed complete: shop='${DEMO_SHOP_SLUG}', products=${products.length}, customers=${customers.length}, sales=${salesCount} across 60 days.`,
   );

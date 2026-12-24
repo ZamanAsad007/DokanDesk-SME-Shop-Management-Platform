@@ -53,6 +53,9 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     challanId: '',
     promotionId: '',
     bundleId: '',
+    serialId: '',
+    serialNumber: '',
+    warrantyClaimId: '',
   };
 
   beforeAll(async () => {
@@ -215,6 +218,59 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       });
     expect(saleRes.status).toBe(201);
     alphaIds.saleId = saleRes.body.data.id;
+
+    // Seed Serial-Tracked Product & Warranty Claim for Alpha (before promotions are added)
+    const serialProdRes = await request(server)
+      .post('/api/v1/catalog/products')
+      .set(harness.alpha.authHeaders)
+      .send({
+        name: 'Alpha Secret Smartphone',
+        sku: `XT-PHONE-${Date.now()}`,
+        unitId: alphaIds.unitId,
+        costPricePaisa: 100000,
+        sellingPricePaisa: 150000,
+        vatRatePercent: 5,
+        isSerialTracked: true,
+        warrantyMonths: 12,
+      });
+    expect(serialProdRes.status).toBe(201);
+    const serialProdId = serialProdRes.body.data.id as string;
+    const xtSn = `XT-IMEI-${Date.now()}`;
+
+    const intakeRes = await request(server)
+      .post('/api/v1/inventory/serials/intake')
+      .set(harness.alpha.authHeaders)
+      .send({
+        branchId: harness.alpha.branchId,
+        productId: serialProdId,
+        serialNumbers: [xtSn],
+      });
+    expect(intakeRes.status).toBe(201);
+    alphaIds.serialId = intakeRes.body.data.serials[0].id;
+    alphaIds.serialNumber = xtSn;
+
+    const serialSaleRes = await request(server)
+      .post('/api/v1/sales')
+      .set(harness.alpha.authHeaders)
+      .send({
+        branchId: harness.alpha.branchId,
+        customerId: alphaIds.customerId,
+        idempotencyKey: `xt-serial-sale-${Date.now()}`,
+        items: [{ productId: serialProdId, quantity: 1, serialNumbers: [xtSn] }],
+        payments: [{ method: SalePaymentMethod.CASH, amountPaisa: 157500 }],
+      });
+    expect(serialSaleRes.status).toBe(201);
+
+    const claimRes = await request(server)
+      .post('/api/v1/warranty/claims')
+      .set(harness.alpha.authHeaders)
+      .send({
+        branchId: harness.alpha.branchId,
+        serialNumber: xtSn,
+        issueDescription: 'Alpha confidential warranty issue',
+      });
+    expect(claimRes.status).toBe(201);
+    alphaIds.warrantyClaimId = claimRes.body.data.id;
 
     const accountsRes = await request(server)
       .get('/api/v1/accounts/money-accounts')
@@ -464,6 +520,9 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/b2b/challans/${alphaIds.challanId}/pdf`,
       `/api/v1/promotions/${alphaIds.promotionId}`,
       `/api/v1/bundles/${alphaIds.bundleId}`,
+      `/api/v1/inventory/serials/${alphaIds.serialId}`,
+      `/api/v1/warranty/serials/${alphaIds.serialNumber}/timeline`,
+      `/api/v1/warranty/claims/${alphaIds.warrantyClaimId}`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
@@ -491,6 +550,9 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/reports/promotions/performance',
       '/api/v1/promotions',
       '/api/v1/bundles',
+      '/api/v1/inventory/serials',
+      '/api/v1/warranty/lookup',
+      '/api/v1/warranty/claims',
       '/api/v1/reports/inventory/stock-valuation',
       '/api/v1/accounts/cash-book',
       '/api/v1/accounts/day-book',
