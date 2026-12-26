@@ -82,6 +82,10 @@ export const Permission = {
   // Serial/IMEI Tracking & Warranty (Phase 25)
   WARRANTY_VIEW: 'warranty.view',
   WARRANTY_MANAGE: 'warranty.manage',
+
+  // Production / Recipes (Phase 26)
+  PRODUCTION_VIEW: 'production.view',
+  PRODUCTION_MANAGE: 'production.manage',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -128,6 +132,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.PROMOTIONS_MANAGE,
     Permission.WARRANTY_VIEW,
     Permission.WARRANTY_MANAGE,
+    Permission.PRODUCTION_VIEW,
+    Permission.PRODUCTION_MANAGE,
   ],
 
   [Role.CASHIER]: [
@@ -158,6 +164,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.EXPENSES_VIEW,
     Permission.REPORTS_FINANCIAL,
     Permission.AUDIT_VIEW,
+    Permission.PRODUCTION_VIEW,
   ],
 
   [Role.STOREKEEPER]: [
@@ -170,6 +177,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.PURCHASING_RECEIVE,
     Permission.REPORTS_STOCK,
     Permission.WARRANTY_VIEW,
+    Permission.PRODUCTION_VIEW,
+    Permission.PRODUCTION_MANAGE,
   ],
 };
 
