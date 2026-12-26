@@ -34,6 +34,9 @@ import type {
   PayablesReport,
   PlanItem,
   PriceList,
+  ProductionOrderRecord,
+  ProductionOrderStatus,
+  ProductionYieldVarianceResponse,
   ProductBundleRecord,
   ProductDetail,
   ProductListItem,
@@ -86,6 +89,10 @@ import type {
   VatSummaryResponse,
   WarrantyClaimRecord,
   WarrantyClaimStatus,
+  RecipeRecord,
+  WastageLogRecord,
+  WastageReason,
+  WastageType,
 } from './types';
 import type {
   AccountTransactionDirection,
@@ -900,6 +907,16 @@ export const reportsApi = {
   getPromotionPerformance: (query: { branchId?: string; startDate?: string; endDate?: string } = {}) =>
     apiRequest<PromotionPerformanceResponse>('/reports/promotions/performance', { query }),
 
+  getProductionYieldVariance: (
+    query: {
+      branchId?: string;
+      recipeId?: string;
+      finishedProductId?: string;
+      startDate?: string;
+      endDate?: string;
+    } = {},
+  ) => apiRequest<ProductionYieldVarianceResponse>('/reports/production/yield-variance', { query }),
+
   createExport: (data: CreateReportExportInput) =>
     apiRequest<ReportExportRecord>('/reports/exports', { method: 'POST', body: data }),
 
@@ -1242,4 +1259,141 @@ export const warrantyApi = {
       method: 'POST',
       body: data,
     }),
+};
+
+export const productionApi = {
+  listRecipes: (
+    query: { search?: string; finishedProductId?: string; isActive?: boolean; page?: number; limit?: number } = {},
+  ) => apiRequest<{ items: RecipeRecord[]; meta: PaginationMeta }>('/production/recipes', { query }),
+
+  getRecipe: (id: string) => apiRequest<RecipeRecord>(`/production/recipes/${id}`),
+
+  createRecipe: (data: {
+    finishedProductId: string;
+    code?: string;
+    name: string;
+    description?: string;
+    expectedYieldQty: number;
+    defaultAdditionalCostPaisa?: number;
+    isActive?: boolean;
+    items: Array<{
+      rawProductId: string;
+      quantity: number;
+      wastagePercent?: number;
+      notes?: string;
+    }>;
+  }) => apiRequest<RecipeRecord>('/production/recipes', { method: 'POST', body: data }),
+
+  updateRecipe: (
+    id: string,
+    data: {
+      code?: string;
+      name?: string;
+      description?: string | null;
+      expectedYieldQty?: number;
+      defaultAdditionalCostPaisa?: number;
+      isActive?: boolean;
+      items?: Array<{
+        rawProductId: string;
+        quantity: number;
+        wastagePercent?: number;
+        notes?: string;
+      }>;
+    },
+  ) => apiRequest<RecipeRecord>(`/production/recipes/${id}`, { method: 'PATCH', body: data }),
+
+  deleteRecipe: (id: string) =>
+    apiRequest<{ deleted: boolean; deactivated: boolean }>(`/production/recipes/${id}`, {
+      method: 'DELETE',
+    }),
+
+  listOrders: (
+    query: {
+      branchId?: string;
+      recipeId?: string;
+      finishedProductId?: string;
+      status?: ProductionOrderStatus;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: ProductionOrderRecord[]; meta: PaginationMeta }>('/production/orders', {
+      query,
+    }),
+
+  getOrder: (id: string) => apiRequest<ProductionOrderRecord>(`/production/orders/${id}`),
+
+  createOrder: (data: {
+    branchId: string;
+    recipeId: string;
+    plannedOutputQty?: number;
+    additionalCostPaisa?: number;
+    notes?: string;
+  }) => apiRequest<ProductionOrderRecord>('/production/orders', { method: 'POST', body: data }),
+
+  startOrder: (id: string) =>
+    apiRequest<ProductionOrderRecord>(`/production/orders/${id}/start`, { method: 'POST' }),
+
+  completeOrder: (
+    id: string,
+    data: {
+      actualOutputQty: number;
+      wastageOutputQty?: number;
+      additionalCostPaisa?: number;
+      materialConsumptions?: Array<{
+        rawProductId: string;
+        consumedQty: number;
+        wastageQty?: number;
+      }>;
+      wastageEntries?: Array<{
+        wastageType: WastageType;
+        productId: string;
+        quantity: number;
+        reason?: WastageReason;
+        notes?: string;
+      }>;
+      notes?: string;
+    },
+  ) =>
+    apiRequest<ProductionOrderRecord>(`/production/orders/${id}/complete`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  cancelOrder: (id: string, data: { reason?: string } = {}) =>
+    apiRequest<ProductionOrderRecord>(`/production/orders/${id}/cancel`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  listWastage: (
+    query: {
+      branchId?: string;
+      productionOrderId?: string;
+      productId?: string;
+      wastageType?: WastageType;
+      reason?: WastageReason;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: WastageLogRecord[]; meta: PaginationMeta }>('/production/wastage', {
+      query,
+    }),
+
+  recordWastage: (data: {
+    branchId: string;
+    productionOrderId?: string;
+    wastageType: WastageType;
+    productId: string;
+    quantity: number;
+    reason?: WastageReason;
+    notes?: string;
+    deductStock?: boolean;
+  }) => apiRequest<WastageLogRecord>('/production/wastage', { method: 'POST', body: data }),
+
+  getYieldVariance: (
+    query: { branchId?: string; recipeId?: string; startDate?: string; endDate?: string } = {},
+  ) => apiRequest<ProductionYieldVarianceResponse>('/production/reports/yield-variance', { query }),
 };

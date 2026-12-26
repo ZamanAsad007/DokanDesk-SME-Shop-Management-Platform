@@ -17,6 +17,8 @@ enum StockMovementType {
   TRANSFER_OUT
   TRANSFER_IN
   OPENING
+  PRODUCTION_CONSUME
+  PRODUCTION_PRODUCE
 }
 
 enum TenantStatus {
@@ -138,6 +140,12 @@ model Tenant {
   product_serials       ProductSerial[]
   serial_history        SerialHistory[]
   warranty_claims       WarrantyClaim[]
+  recipes               Recipe[]
+  recipe_items          RecipeItem[]
+  production_counters   ProductionCounter[]
+  production_orders     ProductionOrder[]
+  production_order_items ProductionOrderItem[]
+  wastage_logs          WastageLog[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -261,6 +269,11 @@ model Product {
   serials                ProductSerial[]
   serial_history         SerialHistory[]
   warranty_claims        WarrantyClaim[]
+  recipes_as_finished    Recipe[]              @relation("RecipeFinishedProduct")
+  recipe_items_as_raw    RecipeItem[]          @relation("RecipeRawProduct")
+  production_orders      ProductionOrder[]     @relation("ProductionFinishedProduct")
+  production_items_as_raw ProductionOrderItem[] @relation("ProductionRawProduct")
+  wastage_logs           WastageLog[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -354,6 +367,9 @@ model Branch {
   product_serials   ProductSerial[]
   serial_history    SerialHistory[]
   warranty_claims   WarrantyClaim[]
+  production_counter ProductionCounter?
+  production_orders ProductionOrder[]
+  wastage_logs      WastageLog[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -2025,4 +2041,170 @@ model WarrantyClaim {
   @@index([tenant_id, customer_id])
   @@index([tenant_id, customer_phone])
   @@map("warranty_claims")
+}
+
+// ================= PHASE 26: PRODUCTION / RECIPES (BOM) =================
+
+enum ProductionOrderStatus {
+  DRAFT
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum WastageType {
+  RAW_MATERIAL
+  FINISHED_GOOD
+}
+
+enum WastageReason {
+  SPOILAGE
+  TRIMMING
+  DEFECT
+  SPILLAGE
+  OVERCOOKED
+  OTHER
+}
+
+model ProductionCounter {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenant_id   String   @db.Uuid
+  tenant      Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id   String   @unique @db.Uuid
+  branch      Branch   @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  last_number Int      @default(0)
+  updated_at  DateTime @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, branch_id])
+  @@index([tenant_id])
+  @@map("production_counters")
+}
+
+model Recipe {
+  id                           String   @id @default(uuid()) @db.Uuid
+  tenant_id                    String   @db.Uuid
+  tenant                       Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  finished_product_id          String   @db.Uuid
+  finished_product             Product  @relation("RecipeFinishedProduct", fields: [finished_product_id], references: [id], onDelete: Restrict)
+  code                         String   @db.VarChar(64)
+  name                         String   @db.VarChar(191)
+  description                  String?  @db.Text
+  expected_yield_qty           Decimal  @db.Decimal(14, 3)
+  default_additional_cost_paisa BigInt  @default(0)
+  is_active                    Boolean  @default(true)
+  created_by                   String?  @db.Uuid
+  created_at                   DateTime @default(now()) @db.Timestamptz
+  updated_at                   DateTime @updatedAt @db.Timestamptz
+
+  items             RecipeItem[]
+  production_orders ProductionOrder[]
+
+  @@unique([tenant_id, code])
+  @@index([tenant_id, finished_product_id])
+  @@index([tenant_id, is_active])
+  @@map("recipes")
+}
+
+model RecipeItem {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenant_id        String   @db.Uuid
+  tenant           Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  recipe_id        String   @db.Uuid
+  recipe           Recipe   @relation(fields: [recipe_id], references: [id], onDelete: Cascade)
+  raw_product_id   String   @db.Uuid
+  raw_product      Product  @relation("RecipeRawProduct", fields: [raw_product_id], references: [id], onDelete: Restrict)
+  quantity         Decimal  @db.Decimal(14, 3)
+  wastage_percent  Decimal  @default(0) @db.Decimal(5, 2)
+  notes            String?  @db.VarChar(255)
+  created_at       DateTime @default(now()) @db.Timestamptz
+
+  @@unique([recipe_id, raw_product_id])
+  @@index([tenant_id, recipe_id])
+  @@index([tenant_id, raw_product_id])
+  @@map("recipe_items")
+}
+
+model ProductionOrder {
+  id                         String                @id @default(uuid()) @db.Uuid
+  tenant_id                  String                @db.Uuid
+  tenant                     Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id                  String                @db.Uuid
+  branch                     Branch                @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  recipe_id                  String                @db.Uuid
+  recipe                     Recipe                @relation(fields: [recipe_id], references: [id], onDelete: Restrict)
+  finished_product_id        String                @db.Uuid
+  finished_product           Product               @relation("ProductionFinishedProduct", fields: [finished_product_id], references: [id], onDelete: Restrict)
+  order_number               String                @db.VarChar(64)
+  status                     ProductionOrderStatus @default(DRAFT)
+  planned_output_qty         Decimal               @db.Decimal(14, 3)
+  actual_output_qty          Decimal               @default(0) @db.Decimal(14, 3)
+  wastage_output_qty         Decimal               @default(0) @db.Decimal(14, 3)
+  raw_material_cost_paisa    BigInt                @default(0)
+  additional_cost_paisa      BigInt                @default(0)
+  total_cost_paisa           BigInt                @default(0)
+  unit_cost_paisa            BigInt                @default(0)
+  previous_product_cost_paisa BigInt?
+  new_product_cost_paisa     BigInt?
+  notes                      String?               @db.Text
+  started_at                 DateTime?             @db.Timestamptz
+  completed_at               DateTime?             @db.Timestamptz
+  cancelled_at               DateTime?             @db.Timestamptz
+  created_by                 String?               @db.Uuid
+  completed_by               String?               @db.Uuid
+  created_at                 DateTime              @default(now()) @db.Timestamptz
+  updated_at                 DateTime              @updatedAt @db.Timestamptz
+
+  items        ProductionOrderItem[]
+  wastage_logs WastageLog[]
+
+  @@unique([tenant_id, order_number])
+  @@index([tenant_id, branch_id, status])
+  @@index([tenant_id, recipe_id])
+  @@index([tenant_id, finished_product_id])
+  @@index([tenant_id, created_at])
+  @@map("production_orders")
+}
+
+model ProductionOrderItem {
+  id                  String          @id @default(uuid()) @db.Uuid
+  tenant_id           String          @db.Uuid
+  tenant              Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  production_order_id String          @db.Uuid
+  production_order    ProductionOrder @relation(fields: [production_order_id], references: [id], onDelete: Cascade)
+  raw_product_id      String          @db.Uuid
+  raw_product         Product         @relation("ProductionRawProduct", fields: [raw_product_id], references: [id], onDelete: Restrict)
+  planned_qty         Decimal         @db.Decimal(14, 3)
+  consumed_qty        Decimal         @default(0) @db.Decimal(14, 3)
+  wastage_qty         Decimal         @default(0) @db.Decimal(14, 3)
+  unit_cost_paisa     BigInt          @default(0)
+  total_cost_paisa    BigInt          @default(0)
+
+  @@unique([production_order_id, raw_product_id])
+  @@index([tenant_id, production_order_id])
+  @@map("production_order_items")
+}
+
+model WastageLog {
+  id                  String           @id @default(uuid()) @db.Uuid
+  tenant_id           String           @db.Uuid
+  tenant              Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id           String           @db.Uuid
+  branch              Branch           @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  production_order_id String?          @db.Uuid
+  production_order    ProductionOrder? @relation(fields: [production_order_id], references: [id], onDelete: SetNull)
+  product_id          String           @db.Uuid
+  product             Product          @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  wastage_type        WastageType
+  reason              WastageReason    @default(OTHER)
+  quantity            Decimal          @db.Decimal(14, 3)
+  unit_cost_paisa     BigInt           @default(0)
+  total_cost_paisa    BigInt           @default(0)
+  notes               String?          @db.Text
+  recorded_by         String?          @db.Uuid
+  created_at          DateTime         @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, branch_id, created_at])
+  @@index([tenant_id, production_order_id])
+  @@index([tenant_id, product_id])
+  @@map("wastage_logs")
 }

@@ -479,6 +479,48 @@ export class ReportExportRendererService {
         };
       }
 
+      case ReportType.PRODUCTION_YIELD_VARIANCE: {
+        const items: any[] = data.items ?? [];
+        const s = data.summary ?? {};
+        return {
+          title: 'Production Yield Variance Report',
+          subtitle: `Generated: ${nowStr} UTC`,
+          summaryPairs: [
+            ['Completed Batches', String(s.totalOrders ?? items.length)],
+            ['Planned Output', String(s.totalPlannedOutputQty ?? 0)],
+            ['Actual Output', String(s.totalActualOutputQty ?? 0)],
+            ['Yield Rate', `${s.averageYieldRatePercent ?? 0}%`],
+            ['Total Cost', money(s.totalProductionCostPaisa ?? 0)],
+          ],
+          headers: [
+            'Order #',
+            'Recipe',
+            'Product',
+            'Branch',
+            'Planned Qty',
+            'Actual Qty',
+            'Wastage Qty',
+            'Variance Qty',
+            'Yield %',
+            'Total Cost (Paisa)',
+            'Unit Cost (Paisa)',
+          ],
+          rows: items.map((r) => [
+            r.orderNumber,
+            r.recipeName,
+            r.finishedProductName,
+            r.branchName,
+            r.plannedOutputQty,
+            r.actualOutputQty,
+            r.wastageOutputQty,
+            r.yieldVarianceQty,
+            r.yieldRatePercent,
+            r.totalCostPaisa,
+            r.unitCostPaisa,
+          ]),
+        };
+      }
+
       case ReportType.CASH_BOOK:
       default: {
         const entries: any[] = data.entries ?? [];

@@ -32,6 +32,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('CSV Import / Export');
     expect(labels).toContain('Stock Levels');
     expect(labels).toContain('Serial / IMEI Registry');
+    expect(labels).toContain('Production & Recipes');
     expect(labels).toContain('Shop Profile');
     expect(labels).toContain('Staff & Roles');
     expect(labels).toContain('Branches');
@@ -62,6 +63,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).not.toContain('Purchase Invoices');
     expect(labels).not.toContain('CSV Import / Export');
     expect(labels).not.toContain('Stock Levels');
+    expect(labels).not.toContain('Production & Recipes');
     expect(labels).not.toContain('Shop Profile');
     expect(labels).not.toContain('Staff & Roles');
   });
@@ -79,6 +81,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('CSV Import / Export');
     expect(labels).toContain('Stock Levels');
     expect(labels).toContain('Serial / IMEI Registry');
+    expect(labels).toContain('Production & Recipes');
     expect(labels).toContain('Adjustments & Transfers');
     expect(labels).not.toContain('Shop Profile');
     expect(labels).not.toContain('Staff & Roles');

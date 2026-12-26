@@ -9,6 +9,7 @@ export {
   shiftReportQuerySchema,
   createReportExportSchema,
   reportExportQuerySchema,
+  productionYieldReportQuerySchema,
   ReportType,
   ReportExportFormat,
   ReportExportStatus,
@@ -25,4 +26,5 @@ export type {
   ShiftReportQueryInput,
   CreateReportExportInput,
   ReportExportQueryInput,
+  ProductionYieldReportQueryInput,
 } from '@dokandesk/shared';

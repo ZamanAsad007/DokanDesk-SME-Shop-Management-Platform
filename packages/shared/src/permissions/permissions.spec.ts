@@ -62,6 +62,14 @@ describe('RBAC Permissions Matrix', () => {
     expect(hasPermission(Role.CASHIER, Permission.PROMOTIONS_MANAGE)).toBe(false);
   });
 
+  it('Manager and Storekeeper can manage production while Accountant can only view and Cashier cannot access', () => {
+    expect(hasPermission(Role.MANAGER, Permission.PRODUCTION_MANAGE)).toBe(true);
+    expect(hasPermission(Role.STOREKEEPER, Permission.PRODUCTION_MANAGE)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.PRODUCTION_VIEW)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.PRODUCTION_MANAGE)).toBe(false);
+    expect(hasPermission(Role.CASHIER, Permission.PRODUCTION_VIEW)).toBe(false);
+  });
+
   it('getRolePermissions returns an immutable list of permissions', () => {
     const cashierPerms = getRolePermissions(Role.CASHIER);
     expect(cashierPerms).toContain(Permission.SALES_CREATE);

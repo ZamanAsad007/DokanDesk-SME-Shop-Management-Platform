@@ -157,6 +157,8 @@ export function ReportsHubPage() {
           });
         case ReportType.PROMOTION_PERFORMANCE:
           return reportsApi.getPromotionPerformance(dateRange);
+        case ReportType.PRODUCTION_YIELD_VARIANCE:
+          return reportsApi.getProductionYieldVariance(dateRange);
         default:
           return null;
       }

@@ -38,6 +38,8 @@ const MOVEMENT_TYPES: StockMovementType[] = [
   'DAMAGE',
   'TRANSFER_OUT',
   'TRANSFER_IN',
+  'PRODUCTION_CONSUME',
+  'PRODUCTION_PRODUCE',
 ];
 
 export function InventoryMovementsPage() {

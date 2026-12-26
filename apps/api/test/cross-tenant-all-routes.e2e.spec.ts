@@ -56,6 +56,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     serialId: '',
     serialNumber: '',
     warrantyClaimId: '',
+    recipeId: '',
+    productionOrderId: '',
   };
 
   beforeAll(async () => {
@@ -396,6 +398,41 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       });
     expect(bundleRes.status).toBe(201);
     alphaIds.bundleId = bundleRes.body.data.id;
+
+    // Seed Production Recipe & Order for Alpha
+    const rawMatRes = await request(server)
+      .post('/api/v1/catalog/products')
+      .set(harness.alpha.authHeaders)
+      .send({
+        name: 'Alpha Secret Ingredient',
+        sku: `XT-RAW-${Date.now()}`,
+        unitId: alphaIds.unitId,
+        costPricePaisa: 1000,
+        sellingPricePaisa: 2000,
+      });
+    expect(rawMatRes.status).toBe(201);
+
+    const recipeRes = await request(server)
+      .post('/api/v1/production/recipes')
+      .set(harness.alpha.authHeaders)
+      .send({
+        finishedProductId: alphaIds.productId,
+        name: 'Alpha Secret Recipe',
+        expectedYieldQty: 10,
+        items: [{ rawProductId: rawMatRes.body.data.id, quantity: 2 }],
+      });
+    expect(recipeRes.status).toBe(201);
+    alphaIds.recipeId = recipeRes.body.data.id;
+
+    const prodOrderRes = await request(server)
+      .post('/api/v1/production/orders')
+      .set(harness.alpha.authHeaders)
+      .send({
+        branchId: harness.alpha.branchId,
+        recipeId: alphaIds.recipeId,
+      });
+    expect(prodOrderRes.status).toBe(201);
+    alphaIds.productionOrderId = prodOrderRes.body.data.id;
   });
 
   afterAll(async () => {
@@ -523,6 +560,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/inventory/serials/${alphaIds.serialId}`,
       `/api/v1/warranty/serials/${alphaIds.serialNumber}/timeline`,
       `/api/v1/warranty/claims/${alphaIds.warrantyClaimId}`,
+      `/api/v1/production/recipes/${alphaIds.recipeId}`,
+      `/api/v1/production/orders/${alphaIds.productionOrderId}`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
@@ -553,6 +592,11 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/inventory/serials',
       '/api/v1/warranty/lookup',
       '/api/v1/warranty/claims',
+      '/api/v1/production/recipes',
+      '/api/v1/production/orders',
+      '/api/v1/production/wastage',
+      '/api/v1/production/reports/yield-variance',
+      '/api/v1/reports/production/yield-variance',
       '/api/v1/reports/inventory/stock-valuation',
       '/api/v1/accounts/cash-book',
       '/api/v1/accounts/day-book',

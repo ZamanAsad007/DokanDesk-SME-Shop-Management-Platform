@@ -2,6 +2,7 @@ import { Injectable, Inject, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { CustomersService } from '../customers/customers.service.js';
+import { ProductionService } from '../production/production.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
   ApiErrorCode,
@@ -20,6 +21,7 @@ import type {
   SalesByProductQueryInput,
   ShiftReportQueryInput,
   StockValuationQueryInput,
+  ProductionYieldReportQueryInput,
 } from './dto/reports.dto.js';
 
 @Injectable()
@@ -28,6 +30,7 @@ export class ReportsService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AccountsService) private readonly accountsService: AccountsService,
     @Inject(CustomersService) private readonly customersService: CustomersService,
+    @Inject(ProductionService) private readonly productionService: ProductionService,
   ) {}
 
   getCatalog() {
@@ -148,6 +151,13 @@ export class ReportsService {
         type: ReportType.PROMOTION_PERFORMANCE,
         name: 'Promotion Performance',
         category: 'Sales',
+        formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
+        filters: ['branchId', 'startDate', 'endDate'],
+      },
+      {
+        type: ReportType.PRODUCTION_YIELD_VARIANCE,
+        name: 'Production Yield Variance',
+        category: 'Operations',
         formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
         filters: ['branchId', 'startDate', 'endDate'],
       },
@@ -1381,6 +1391,10 @@ export class ReportsService {
         nonPromoAvgOrderValuePaisa,
       },
     };
+  }
+
+  async getProductionYieldVariance(tenantId: string, query: ProductionYieldReportQueryInput) {
+    return this.productionService.getYieldVarianceReport(tenantId, query);
   }
 
   private async assertBranchBelongsToTenant(tenantId: string, branchId: string): Promise<void> {
