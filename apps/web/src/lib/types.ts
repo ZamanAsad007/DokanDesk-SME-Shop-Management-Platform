@@ -2004,3 +2004,214 @@ export interface ProductionYieldVarianceResponse {
     totalWastageCostPaisa: number;
   };
 }
+
+// ================= PHASE 27: STAFF, ATTENDANCE & PAYROLL =================
+
+export type EmploymentStatus = 'ACTIVE' | 'ON_LEAVE' | 'INACTIVE' | 'TERMINATED';
+export type AttendanceStatus =
+  | 'PRESENT'
+  | 'ABSENT'
+  | 'HALF_DAY'
+  | 'LATE'
+  | 'PAID_LEAVE'
+  | 'UNPAID_LEAVE'
+  | 'HOLIDAY';
+export type LeaveType = 'CASUAL' | 'SICK' | 'ANNUAL' | 'UNPAID' | 'OTHER';
+export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type AdvanceStatus = 'PENDING' | 'DISBURSED' | 'RECOVERING' | 'SETTLED' | 'CANCELLED';
+export type CommissionBasis = 'SALES_REVENUE' | 'GROSS_PROFIT';
+export type PayrollRunStatus = 'DRAFT' | 'REVIEWED' | 'APPROVED' | 'PAID' | 'CANCELLED';
+
+export interface SalaryStructureRecord {
+  id: string;
+  employee_id: string;
+  effective_from: string;
+  base_salary_paisa: number;
+  house_rent_paisa: number;
+  transport_allowance_paisa: number;
+  medical_allowance_paisa: number;
+  other_allowance_paisa: number;
+  tax_deduction_paisa: number;
+  other_deduction_paisa: number;
+  overtime_hourly_rate_paisa: number;
+  is_active: boolean;
+  notes: string | null;
+}
+
+export interface EmployeeRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  user_id: string | null;
+  employee_code: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  designation: string;
+  department: string | null;
+  status: EmploymentStatus;
+  joined_at: string;
+  terminated_at: string | null;
+  has_kiosk_pin: boolean;
+  notes: string | null;
+  branch?: { id: string; name: string; code: string } | null;
+  user?: { id: string; name: string; email: string; role: string } | null;
+  salary_structures?: SalaryStructureRecord[];
+}
+
+export interface AttendanceRecordItem {
+  id: string;
+  employee_id: string;
+  branch_id: string;
+  attendance_date: string;
+  status: AttendanceStatus;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  check_in_method: 'MANUAL' | 'KIOSK_PIN';
+  worked_minutes: number;
+  overtime_minutes: number;
+  notes: string | null;
+  employee: { id: string; employee_code: string; name: string; designation: string };
+  branch: { id: string; name: string; code: string };
+}
+
+export interface LeaveRecordItem {
+  id: string;
+  employee_id: string;
+  leave_type: LeaveType;
+  status: LeaveStatus;
+  start_date: string;
+  end_date: string;
+  total_days: number;
+  is_paid: boolean;
+  reason: string | null;
+  decision_notes: string | null;
+  employee: { id: string; employee_code: string; name: string; designation: string };
+}
+
+export interface SalaryAdvanceRecord {
+  id: string;
+  employee_id: string;
+  branch_id: string | null;
+  money_account_id: string | null;
+  advance_number: string;
+  amount_paisa: number;
+  recovered_paisa: number;
+  remaining_paisa: number;
+  monthly_deduction_paisa: number | null;
+  status: AdvanceStatus;
+  issued_at: string;
+  reason: string | null;
+  employee: { id: string; employee_code: string; name: string; designation: string };
+  branch?: { id: string; name: string; code: string } | null;
+  money_account?: { id: string; name: string; type: string } | null;
+}
+
+export interface CommissionRuleRecord {
+  id: string;
+  employee_id: string | null;
+  name: string;
+  basis: CommissionBasis;
+  rate_percent: number;
+  min_threshold_paisa: number;
+  max_cap_paisa: number | null;
+  apply_on_excess_only: boolean;
+  is_active: boolean;
+  employee?: { id: string; employee_code: string; name: string; designation: string } | null;
+}
+
+export interface PayslipRecord {
+  id: string;
+  payroll_run_id: string;
+  employee_id: string;
+  payslip_number: string;
+  year: number;
+  month: number;
+  total_days_in_month: number;
+  payable_days: number;
+  present_days: number;
+  absent_days: number;
+  paid_leave_days: number;
+  unpaid_leave_days: number;
+  overtime_minutes: number;
+  base_salary_paisa: number;
+  allowances_paisa: number;
+  prorated_gross_paisa: number;
+  overtime_paisa: number;
+  bonus_paisa: number;
+  sales_revenue_paisa: number;
+  gross_profit_paisa: number;
+  commission_paisa: number;
+  total_earnings_paisa: number;
+  tax_deduction_paisa: number;
+  other_deductions_paisa: number;
+  advance_recovery_paisa: number;
+  total_deductions_paisa: number;
+  net_pay_paisa: number;
+  notes: string | null;
+  employee: {
+    id: string;
+    employee_code: string;
+    name: string;
+    designation: string;
+    department: string | null;
+    branch?: { id: string; name: string; code: string } | null;
+  };
+}
+
+export interface PayrollRunRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  run_number: string;
+  year: number;
+  month: number;
+  status: PayrollRunStatus;
+  total_employees: number;
+  total_gross_paisa: number;
+  total_commission_paisa: number;
+  total_deductions_paisa: number;
+  total_advance_recovery_paisa: number;
+  total_net_paisa: number;
+  money_account_id: string | null;
+  expense_id: string | null;
+  notes: string | null;
+  reviewed_at: string | null;
+  approved_at: string | null;
+  paid_at: string | null;
+  created_at: string;
+  branch?: { id: string; name: string; code: string } | null;
+  money_account?: { id: string; name: string; type: string } | null;
+  expense?: { id: string; expense_number: string; amount_paisa: number; status: string } | null;
+  payslips?: PayslipRecord[];
+}
+
+export interface PayrollSummaryReportItem {
+  runId: string;
+  runNumber: string;
+  year: number;
+  month: number;
+  status: PayrollRunStatus;
+  branchName: string;
+  totalEmployees: number;
+  totalGrossPaisa: number;
+  totalCommissionPaisa: number;
+  totalDeductionsPaisa: number;
+  totalAdvanceRecoveryPaisa: number;
+  totalNetPaisa: number;
+  paidAt: string | null;
+}
+
+export interface PayrollSummaryReportResponse {
+  items: PayrollSummaryReportItem[];
+  summary: {
+    totalRuns: number;
+    totalEmployeesPaid: number;
+    totalGrossPaisa: number;
+    totalCommissionPaisa: number;
+    totalDeductionsPaisa: number;
+    totalAdvanceRecoveryPaisa: number;
+    totalNetPaisa: number;
+    paidNetPaisa: number;
+  };
+}

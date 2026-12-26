@@ -3,6 +3,7 @@ import { PrismaService } from '../common/prisma/prisma.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { ProductionService } from '../production/production.service.js';
+import { HrService } from '../hr/hr.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
   ApiErrorCode,
@@ -22,6 +23,7 @@ import type {
   ShiftReportQueryInput,
   StockValuationQueryInput,
   ProductionYieldReportQueryInput,
+  PayrollSummaryReportQueryInput,
 } from './dto/reports.dto.js';
 
 @Injectable()
@@ -31,6 +33,7 @@ export class ReportsService {
     @Inject(AccountsService) private readonly accountsService: AccountsService,
     @Inject(CustomersService) private readonly customersService: CustomersService,
     @Inject(ProductionService) private readonly productionService: ProductionService,
+    @Inject(HrService) private readonly hrService: HrService,
   ) {}
 
   getCatalog() {
@@ -160,6 +163,13 @@ export class ReportsService {
         category: 'Operations',
         formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
         filters: ['branchId', 'startDate', 'endDate'],
+      },
+      {
+        type: ReportType.PAYROLL_SUMMARY,
+        name: 'Payroll Summary',
+        category: 'Financial',
+        formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
+        filters: ['branchId'],
       },
     ];
   }
@@ -1395,6 +1405,10 @@ export class ReportsService {
 
   async getProductionYieldVariance(tenantId: string, query: ProductionYieldReportQueryInput) {
     return this.productionService.getYieldVarianceReport(tenantId, query);
+  }
+
+  async getPayrollSummary(tenantId: string, query: PayrollSummaryReportQueryInput) {
+    return this.hrService.getPayrollSummaryReport(tenantId, query);
   }
 
   private async assertBranchBelongsToTenant(tenantId: string, branchId: string): Promise<void> {

@@ -28,6 +28,7 @@ import {
   createReportExportSchema,
   reportExportQuerySchema,
   productionYieldReportQuerySchema,
+  payrollSummaryReportQuerySchema,
 } from './dto/reports.dto.js';
 import type {
   DashboardQueryInput,
@@ -41,6 +42,7 @@ import type {
   CreateReportExportInput,
   ReportExportQueryInput,
   ProductionYieldReportQueryInput,
+  PayrollSummaryReportQueryInput,
 } from './dto/reports.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RbacGuard } from '../auth/guards/rbac.guard.js';
@@ -258,6 +260,22 @@ export class ReportsController {
     query: ProductionYieldReportQueryInput,
   ) {
     return this.reportsService.getProductionYieldVariance(tenantId, query);
+  }
+
+  @Get('hr/payroll-summary')
+  @RequireAnyPermissions(
+    Permission.REPORTS_ALL,
+    Permission.REPORTS_FINANCIAL,
+    Permission.HR_VIEW,
+    Permission.HR_PAYROLL,
+  )
+  @ApiOperation({ summary: 'Payroll summary report' })
+  async getPayrollSummary(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(payrollSummaryReportQuerySchema))
+    query: PayrollSummaryReportQueryInput,
+  ) {
+    return this.reportsService.getPayrollSummary(tenantId, query);
   }
 
   // ================= BACKGROUND REPORT EXPORTS (BULLMQ) =================

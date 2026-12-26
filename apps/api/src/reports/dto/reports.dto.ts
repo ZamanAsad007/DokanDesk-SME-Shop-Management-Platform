@@ -10,6 +10,7 @@ export {
   createReportExportSchema,
   reportExportQuerySchema,
   productionYieldReportQuerySchema,
+  payrollSummaryReportQuerySchema,
   ReportType,
   ReportExportFormat,
   ReportExportStatus,
@@ -27,4 +28,5 @@ export type {
   CreateReportExportInput,
   ReportExportQueryInput,
   ProductionYieldReportQueryInput,
+  PayrollSummaryReportQueryInput,
 } from '@dokandesk/shared';

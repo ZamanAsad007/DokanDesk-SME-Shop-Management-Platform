@@ -63,6 +63,7 @@ export const enTranslations = {
       adjustmentsTransfers: 'Adjustments & Transfers',
       serialRegistry: 'Serial / IMEI Registry',
       production: 'Production & Recipes',
+      hrPayroll: 'Staff & Payroll',
       shopProfile: 'Shop Profile',
       staffRoles: 'Staff & Roles',
       branches: 'Branches',

@@ -28,6 +28,7 @@ import {
   Sparkles,
   Tags,
   Truck,
+  UserCheck,
   Users,
   Wallet,
   type LucideIcon,
@@ -311,6 +312,13 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/settings/shop',
         icon: Settings,
         anyPermission: [Permission.SETTINGS_VIEW, Permission.SETTINGS_MANAGE],
+      },
+      {
+        label: 'Staff & Payroll',
+        labelKey: 'nav.items.hrPayroll',
+        to: '/hr',
+        icon: UserCheck,
+        anyPermission: [Permission.HR_VIEW, Permission.HR_ATTENDANCE, Permission.HR_PAYROLL],
       },
       {
         label: 'Staff & Roles',

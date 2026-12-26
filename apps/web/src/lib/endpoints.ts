@@ -34,6 +34,10 @@ import type {
   PayablesReport,
   PlanItem,
   PriceList,
+  PayrollRunRecord,
+  PayrollRunStatus,
+  PayrollSummaryReportResponse,
+  PayslipRecord,
   ProductionOrderRecord,
   ProductionOrderStatus,
   ProductionYieldVarianceResponse,
@@ -86,6 +90,18 @@ import type {
   SupplierPayment,
   TenantSettings,
   Unit,
+  AdvanceStatus,
+  AttendanceRecordItem,
+  AttendanceStatus,
+  CommissionBasis,
+  CommissionRuleRecord,
+  EmployeeRecord,
+  EmploymentStatus,
+  LeaveRecordItem,
+  LeaveStatus,
+  LeaveType,
+  SalaryAdvanceRecord,
+  SalaryStructureRecord,
   VatSummaryResponse,
   WarrantyClaimRecord,
   WarrantyClaimStatus,
@@ -917,6 +933,9 @@ export const reportsApi = {
     } = {},
   ) => apiRequest<ProductionYieldVarianceResponse>('/reports/production/yield-variance', { query }),
 
+  getPayrollSummary: (query: { year?: number; month?: number; branchId?: string } = {}) =>
+    apiRequest<PayrollSummaryReportResponse>('/reports/hr/payroll-summary', { query }),
+
   createExport: (data: CreateReportExportInput) =>
     apiRequest<ReportExportRecord>('/reports/exports', { method: 'POST', body: data }),
 
@@ -1396,4 +1415,191 @@ export const productionApi = {
   getYieldVariance: (
     query: { branchId?: string; recipeId?: string; startDate?: string; endDate?: string } = {},
   ) => apiRequest<ProductionYieldVarianceResponse>('/production/reports/yield-variance', { query }),
+};
+
+export const hrApi = {
+  listEmployees: (
+    query: { branchId?: string; status?: EmploymentStatus; search?: string; page?: number; limit?: number } = {},
+  ) => apiRequest<{ items: EmployeeRecord[]; meta: PaginationMeta }>('/hr/employees', { query }),
+
+  getEmployee: (id: string) => apiRequest<EmployeeRecord>(`/hr/employees/${id}`),
+
+  createEmployee: (data: {
+    branchId?: string | null;
+    userId?: string | null;
+    employeeCode?: string;
+    name: string;
+    phone?: string | null;
+    email?: string | null;
+    designation: string;
+    department?: string | null;
+    status?: EmploymentStatus;
+    joinedAt?: string;
+    kioskPin?: string;
+    notes?: string | null;
+    salaryStructure?: {
+      baseSalaryPaisa: number;
+      houseRentPaisa?: number;
+      transportAllowancePaisa?: number;
+      medicalAllowancePaisa?: number;
+      otherAllowancePaisa?: number;
+      taxDeductionPaisa?: number;
+      otherDeductionPaisa?: number;
+      overtimeHourlyRatePaisa?: number;
+    };
+  }) => apiRequest<EmployeeRecord>('/hr/employees', { method: 'POST', body: data }),
+
+  updateEmployee: (
+    id: string,
+    data: {
+      branchId?: string | null;
+      userId?: string | null;
+      name?: string;
+      phone?: string | null;
+      email?: string | null;
+      designation?: string;
+      department?: string | null;
+      status?: EmploymentStatus;
+      kioskPin?: string | null;
+      notes?: string | null;
+    },
+  ) => apiRequest<EmployeeRecord>(`/hr/employees/${id}`, { method: 'PATCH', body: data }),
+
+  setSalaryStructure: (
+    employeeId: string,
+    data: {
+      baseSalaryPaisa: number;
+      houseRentPaisa?: number;
+      transportAllowancePaisa?: number;
+      medicalAllowancePaisa?: number;
+      otherAllowancePaisa?: number;
+      taxDeductionPaisa?: number;
+      otherDeductionPaisa?: number;
+      overtimeHourlyRatePaisa?: number;
+    },
+  ) =>
+    apiRequest<SalaryStructureRecord>(`/hr/employees/${employeeId}/salary-structure`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  listAttendance: (
+    query: {
+      branchId?: string;
+      employeeId?: string;
+      status?: AttendanceStatus;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: AttendanceRecordItem[]; meta: PaginationMeta }>('/hr/attendance', { query }),
+
+  recordAttendance: (data: {
+    employeeId: string;
+    branchId: string;
+    attendanceDate: string;
+    status: AttendanceStatus;
+    overtimeMinutes?: number;
+    notes?: string | null;
+  }) => apiRequest<AttendanceRecordItem>('/hr/attendance', { method: 'POST', body: data }),
+
+  kioskCheckIn: (data: {
+    branchId: string;
+    employeeCode: string;
+    kioskPin: string;
+    action: 'CHECK_IN' | 'CHECK_OUT';
+    notes?: string;
+  }) => apiRequest<AttendanceRecordItem>('/hr/attendance/kiosk', { method: 'POST', body: data }),
+
+  listLeaves: (
+    query: { employeeId?: string; status?: LeaveStatus; leaveType?: LeaveType; page?: number; limit?: number } = {},
+  ) => apiRequest<{ items: LeaveRecordItem[]; meta: PaginationMeta }>('/hr/leaves', { query }),
+
+  createLeave: (data: {
+    employeeId: string;
+    leaveType: LeaveType;
+    startDate: string;
+    endDate: string;
+    isPaid?: boolean;
+    reason?: string;
+  }) => apiRequest<LeaveRecordItem>('/hr/leaves', { method: 'POST', body: data }),
+
+  decideLeave: (id: string, data: { decision: 'APPROVED' | 'REJECTED'; notes?: string }) =>
+    apiRequest<LeaveRecordItem>(`/hr/leaves/${id}/decide`, { method: 'POST', body: data }),
+
+  listAdvances: (query: { employeeId?: string; status?: AdvanceStatus; page?: number; limit?: number } = {}) =>
+    apiRequest<{ items: SalaryAdvanceRecord[]; meta: PaginationMeta }>('/hr/advances', { query }),
+
+  createAdvance: (data: {
+    employeeId: string;
+    branchId?: string | null;
+    moneyAccountId?: string | null;
+    amountPaisa: number;
+    monthlyDeductionPaisa?: number | null;
+    reason?: string;
+    notes?: string;
+  }) => apiRequest<SalaryAdvanceRecord>('/hr/advances', { method: 'POST', body: data }),
+
+  listCommissionRules: () => apiRequest<CommissionRuleRecord[]>('/hr/commission-rules'),
+
+  createCommissionRule: (data: {
+    name: string;
+    employeeId?: string | null;
+    basis: CommissionBasis;
+    ratePercent: number;
+    minThresholdPaisa?: number;
+    maxCapPaisa?: number | null;
+    applyOnExcessOnly?: boolean;
+    isActive?: boolean;
+  }) => apiRequest<CommissionRuleRecord>('/hr/commission-rules', { method: 'POST', body: data }),
+
+  updateCommissionRule: (
+    id: string,
+    data: { isActive?: boolean; ratePercent?: number; name?: string },
+  ) => apiRequest<CommissionRuleRecord>(`/hr/commission-rules/${id}`, { method: 'PATCH', body: data }),
+
+  deleteCommissionRule: (id: string) =>
+    apiRequest<{ deleted: boolean }>(`/hr/commission-rules/${id}`, { method: 'DELETE' }),
+
+  listPayrollRuns: (
+    query: { year?: number; month?: number; branchId?: string; status?: PayrollRunStatus; page?: number; limit?: number } = {},
+  ) =>
+    apiRequest<{ items: PayrollRunRecord[]; meta: PaginationMeta }>('/hr/payroll-runs', { query }),
+
+  getPayrollRun: (id: string) => apiRequest<PayrollRunRecord>(`/hr/payroll-runs/${id}`),
+
+  createPayrollRun: (data: {
+    year: number;
+    month: number;
+    branchId?: string | null;
+    notes?: string;
+  }) => apiRequest<PayrollRunRecord>('/hr/payroll-runs', { method: 'POST', body: data }),
+
+  updatePayslipAdjustment: (
+    id: string,
+    data: { bonusPaisa?: number; otherDeductionsPaisa?: number; notes?: string | null },
+  ) => apiRequest<PayrollRunRecord>(`/hr/payslips/${id}`, { method: 'PATCH', body: data }),
+
+  reviewPayrollRun: (id: string) =>
+    apiRequest<PayrollRunRecord>(`/hr/payroll-runs/${id}/review`, { method: 'POST' }),
+
+  approvePayrollRun: (id: string) =>
+    apiRequest<PayrollRunRecord>(`/hr/payroll-runs/${id}/approve`, { method: 'POST' }),
+
+  payPayrollRun: (
+    id: string,
+    data: { moneyAccountId: string; expenseCategoryId?: string; notes?: string },
+  ) => apiRequest<PayrollRunRecord>(`/hr/payroll-runs/${id}/pay`, { method: 'POST', body: data }),
+
+  cancelPayrollRun: (id: string) =>
+    apiRequest<PayrollRunRecord>(`/hr/payroll-runs/${id}/cancel`, { method: 'POST' }),
+
+  getPayslip: (id: string) => apiRequest<PayslipRecord>(`/hr/payslips/${id}`),
+
+  downloadPayslipPdf: (id: string) => apiDownloadBlob(`/hr/payslips/${id}/pdf`),
+
+  getPayrollSummary: (query: { year?: number; month?: number; branchId?: string } = {}) =>
+    apiRequest<PayrollSummaryReportResponse>('/hr/reports/payroll-summary', { query }),
 };
