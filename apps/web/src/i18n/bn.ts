@@ -62,6 +62,7 @@ export const bnTranslations = {
       stockMovements: 'স্টক মুভমেন্ট',
       adjustmentsTransfers: 'সমন্বয় ও স্থানান্তর',
       serialRegistry: 'সিরিয়াল / আইএমইআই তালিকা',
+      production: 'উৎপাদন ও রেসিপি (BOM)',
       shopProfile: 'দোকানের প্রোফাইল',
       staffRoles: 'স্টাফ ও ভূমিকা',
       branches: 'শাখাসমূহ',

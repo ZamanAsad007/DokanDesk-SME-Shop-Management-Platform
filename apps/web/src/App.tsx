@@ -18,6 +18,7 @@ import { InventoryLevelsPage } from '@/pages/inventory/InventoryLevelsPage';
 import { InventoryMovementsPage } from '@/pages/inventory/InventoryMovementsPage';
 import { InventoryOperationsPage } from '@/pages/inventory/InventoryOperationsPage';
 import { SerialsPage } from '@/pages/inventory/SerialsPage';
+import { ProductionPage } from '@/pages/production/ProductionPage';
 import { ShopSettingsPage } from '@/pages/settings/ShopSettingsPage';
 import { UsersSettingsPage } from '@/pages/settings/UsersSettingsPage';
 import { BranchesSettingsPage } from '@/pages/settings/BranchesSettingsPage';
@@ -352,6 +353,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.INVENTORY_VIEW]}>
               <SerialsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/inventory/production"
+          element={
+            <ProtectedRoute anyPermission={[Permission.PRODUCTION_VIEW, Permission.PRODUCTION_MANAGE]}>
+              <ProductionPage />
             </ProtectedRoute>
           }
         />

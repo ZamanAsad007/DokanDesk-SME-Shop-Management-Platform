@@ -27,6 +27,7 @@ import {
   shiftReportQuerySchema,
   createReportExportSchema,
   reportExportQuerySchema,
+  productionYieldReportQuerySchema,
 } from './dto/reports.dto.js';
 import type {
   DashboardQueryInput,
@@ -39,6 +40,7 @@ import type {
   ShiftReportQueryInput,
   CreateReportExportInput,
   ReportExportQueryInput,
+  ProductionYieldReportQueryInput,
 } from './dto/reports.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RbacGuard } from '../auth/guards/rbac.guard.js';
@@ -240,6 +242,22 @@ export class ReportsController {
     @Query(new ZodValidationPipe(reportDateRangeQuerySchema)) query: ReportDateRangeQueryInput,
   ) {
     return this.reportsService.getPromotionPerformance(tenantId, query);
+  }
+
+  @Get('production/yield-variance')
+  @RequireAnyPermissions(
+    Permission.REPORTS_ALL,
+    Permission.REPORTS_STOCK,
+    Permission.PRODUCTION_VIEW,
+    Permission.PRODUCTION_MANAGE,
+  )
+  @ApiOperation({ summary: 'Production yield variance report (planned vs actual)' })
+  async getProductionYieldVariance(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(productionYieldReportQuerySchema))
+    query: ProductionYieldReportQueryInput,
+  ) {
+    return this.reportsService.getProductionYieldVariance(tenantId, query);
   }
 
   // ================= BACKGROUND REPORT EXPORTS (BULLMQ) =================

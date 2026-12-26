@@ -3,6 +3,7 @@ import { BarChart3 } from 'lucide-react';
 import type {
   DeadStockResponse,
   LowStockReportResponse,
+  ProductionYieldVarianceResponse,
   PromotionPerformanceResponse,
   SalesByBranchResponse,
   SalesByCashierResponse,
@@ -925,6 +926,97 @@ export function ReportViewer({ reportType, data, currency }: ReportViewerProps) 
                         }`}
                       >
                         <MoneyDisplay paisa={item.incrementalLiftPaisa} currency={currency} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    case ReportType.PRODUCTION_YIELD_VARIANCE: {
+      const yieldReport = data as ProductionYieldVarianceResponse;
+      return (
+        <div className="space-y-4">
+          <KpiRow
+            currency={currency}
+            cards={[
+              { label: 'Completed Batches', text: String(yieldReport.summary.totalOrders) },
+              {
+                label: 'Average Yield Rate',
+                text: `${yieldReport.summary.averageYieldRatePercent}%`,
+                tone: yieldReport.summary.averageYieldRatePercent >= 95 ? 'positive' : 'warning',
+              },
+              {
+                label: 'Total Production Cost',
+                paisa: yieldReport.summary.totalProductionCostPaisa,
+              },
+              {
+                label: 'Wastage Cost',
+                paisa: yieldReport.summary.totalWastageCostPaisa,
+                tone: yieldReport.summary.totalWastageCostPaisa > 0 ? 'destructive' : 'default',
+              },
+            ]}
+          />
+          {yieldReport.items.length === 0 ? (
+            <EmptyState
+              icon={BarChart3}
+              title="No completed production batches"
+              description="Complete a production order to inspect planned vs actual yield variance."
+            />
+          ) : (
+            <div className="rounded-lg border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Order #</TableHead>
+                    <TableHead>Recipe / Product</TableHead>
+                    <TableHead className="text-right">Planned</TableHead>
+                    <TableHead className="text-right">Actual</TableHead>
+                    <TableHead className="text-right">Wastage</TableHead>
+                    <TableHead className="text-right">Variance</TableHead>
+                    <TableHead className="text-right">Yield %</TableHead>
+                    <TableHead className="text-right">Unit Cost</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {yieldReport.items.map((item) => (
+                    <TableRow key={item.orderId}>
+                      <TableCell>
+                        <div className="font-mono text-xs font-medium">{item.orderNumber}</div>
+                        <div className="text-xs text-muted-foreground">{item.branchName}</div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium">{item.finishedProductName}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {item.recipeCode} · {item.recipeName}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {item.plannedOutputQty} {item.unitCode}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-medium">
+                        {item.actualOutputQty} {item.unitCode}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-amber-700">
+                        {item.wastageOutputQty} {item.unitCode}
+                      </TableCell>
+                      <TableCell
+                        className={`text-right tabular-nums font-medium ${
+                          item.yieldVarianceQty >= 0 ? 'text-emerald-600' : 'text-destructive'
+                        }`}
+                      >
+                        {item.yieldVarianceQty > 0 ? `+${item.yieldVarianceQty}` : item.yieldVarianceQty}{' '}
+                        {item.unitCode}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {item.yieldRatePercent}%
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <MoneyDisplay paisa={item.unitCostPaisa} currency={currency} />
                       </TableCell>
                     </TableRow>
                   ))}

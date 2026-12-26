@@ -138,6 +138,19 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     filters: ['branchId', 'startDate', 'endDate'],
     anyPermission: [Permission.REPORTS_ALL, Permission.REPORTS_FINANCIAL],
   },
+  {
+    type: ReportType.PRODUCTION_YIELD_VARIANCE,
+    name: 'Production Yield Variance',
+    category: 'Operations',
+    description: 'Planned vs actual production output, wastage, and rolled-up unit cost.',
+    filters: ['branchId', 'startDate', 'endDate'],
+    anyPermission: [
+      Permission.REPORTS_ALL,
+      Permission.REPORTS_STOCK,
+      Permission.PRODUCTION_VIEW,
+      Permission.PRODUCTION_MANAGE,
+    ],
+  },
 ];
 
 export function filterVisibleReports(

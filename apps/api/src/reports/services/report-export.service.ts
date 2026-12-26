@@ -361,6 +361,12 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
           startDate,
           endDate,
         });
+      case ReportType.PRODUCTION_YIELD_VARIANCE:
+        return this.reportsService.getProductionYieldVariance(tenantId, {
+          branchId,
+          startDate,
+          endDate,
+        });
       default:
         throw new BadRequestException({
           code: ApiErrorCode.BAD_REQUEST,
@@ -408,6 +414,12 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
         Permission.ACCOUNTS_VIEW,
       ],
       [ReportType.PROMOTION_PERFORMANCE]: [Permission.REPORTS_ALL, Permission.REPORTS_FINANCIAL],
+      [ReportType.PRODUCTION_YIELD_VARIANCE]: [
+        Permission.REPORTS_ALL,
+        Permission.REPORTS_STOCK,
+        Permission.PRODUCTION_VIEW,
+        Permission.PRODUCTION_MANAGE,
+      ],
     };
 
     const allowed = required[reportType] ?? [Permission.REPORTS_ALL];

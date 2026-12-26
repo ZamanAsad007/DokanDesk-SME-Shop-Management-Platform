@@ -62,6 +62,7 @@ export const enTranslations = {
       stockMovements: 'Stock Movements',
       adjustmentsTransfers: 'Adjustments & Transfers',
       serialRegistry: 'Serial / IMEI Registry',
+      production: 'Production & Recipes',
       shopProfile: 'Shop Profile',
       staffRoles: 'Staff & Roles',
       branches: 'Branches',

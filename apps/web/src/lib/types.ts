@@ -214,7 +214,9 @@ export type StockMovementType =
   | 'DAMAGE'
   | 'TRANSFER_OUT'
   | 'TRANSFER_IN'
-  | 'OPENING';
+  | 'OPENING'
+  | 'PRODUCTION_CONSUME'
+  | 'PRODUCTION_PRODUCE';
 
 export interface StockLevelItem {
   id: string;
@@ -1816,4 +1818,189 @@ export interface WarrantyClaimRecord {
   sale?: { id: string; invoice_number: string; created_at?: string } | null;
   serial?: ProductSerialRecord;
   replacement_serial?: { id: string; serial_number: string; status?: SerialNumberStatus } | null;
+}
+
+// ================= PHASE 26: PRODUCTION / RECIPES (BOM) =================
+
+export type ProductionOrderStatus = 'DRAFT' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+export type WastageType = 'RAW_MATERIAL' | 'FINISHED_GOOD';
+export type WastageReason =
+  | 'SPOILAGE'
+  | 'TRIMMING'
+  | 'DEFECT'
+  | 'SPILLAGE'
+  | 'OVERCOOKED'
+  | 'OTHER';
+
+export interface RecipeItemRecord {
+  id: string;
+  tenant_id: string;
+  recipe_id: string;
+  raw_product_id: string;
+  quantity: number;
+  wastage_percent: number;
+  notes: string | null;
+  raw_product: {
+    id: string;
+    name: string;
+    sku: string;
+    cost_price: number;
+    unit: { id: string; name: string; code: string };
+  };
+}
+
+export interface RecipeRecord {
+  id: string;
+  tenant_id: string;
+  finished_product_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  expected_yield_qty: number;
+  default_additional_cost_paisa: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  finished_product: {
+    id: string;
+    name: string;
+    sku: string;
+    cost_price: number;
+    selling_price: number;
+    unit: { id: string; name: string; code: string };
+  };
+  items: RecipeItemRecord[];
+  estimated_material_cost_paisa: number;
+  estimated_total_cost_paisa: number;
+  estimated_unit_cost_paisa: number;
+}
+
+export interface ProductionOrderItemRecord {
+  id: string;
+  tenant_id: string;
+  production_order_id: string;
+  raw_product_id: string;
+  planned_qty: number;
+  consumed_qty: number;
+  wastage_qty: number;
+  unit_cost_paisa: number;
+  total_cost_paisa: number;
+  raw_product: {
+    id: string;
+    name: string;
+    sku: string;
+    cost_price: number;
+    unit: { id: string; name: string; code: string };
+  };
+}
+
+export interface WastageLogRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  production_order_id: string | null;
+  product_id: string;
+  wastage_type: WastageType;
+  reason: WastageReason;
+  quantity: number;
+  unit_cost_paisa: number;
+  total_cost_paisa: number;
+  notes: string | null;
+  created_at: string;
+  branch?: { id: string; name: string; code: string };
+  product?: {
+    id: string;
+    name: string;
+    sku: string;
+    unit: { id: string; name: string; code: string };
+  };
+  production_order?: { id: string; order_number: string; status: ProductionOrderStatus } | null;
+}
+
+export interface ProductionOrderRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  recipe_id: string;
+  finished_product_id: string;
+  order_number: string;
+  status: ProductionOrderStatus;
+  planned_output_qty: number;
+  actual_output_qty: number;
+  wastage_output_qty: number;
+  raw_material_cost_paisa: number;
+  additional_cost_paisa: number;
+  total_cost_paisa: number;
+  unit_cost_paisa: number;
+  previous_product_cost_paisa: number | null;
+  new_product_cost_paisa: number | null;
+  notes: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  branch: { id: string; name: string; code: string };
+  recipe: { id: string; code: string; name: string; expected_yield_qty: number };
+  finished_product: {
+    id: string;
+    name: string;
+    sku: string;
+    cost_price: number;
+    selling_price: number;
+    unit: { id: string; name: string; code: string };
+  };
+  items: ProductionOrderItemRecord[];
+  wastage_logs: WastageLogRecord[];
+  yield_variance_qty: number;
+  yield_rate_percent: number;
+  yield_variance_percent: number;
+  wastage_rate_percent: number;
+}
+
+export interface ProductionYieldVarianceItem {
+  orderId: string;
+  orderNumber: string;
+  completedAt: string | null;
+  branchId: string;
+  branchName: string;
+  recipeId: string;
+  recipeCode: string;
+  recipeName: string;
+  finishedProductId: string;
+  finishedProductName: string;
+  finishedProductSku: string;
+  unitCode: string;
+  plannedOutputQty: number;
+  actualOutputQty: number;
+  wastageOutputQty: number;
+  yieldVarianceQty: number;
+  yieldRatePercent: number;
+  yieldVariancePercent: number;
+  wastageRatePercent: number;
+  plannedRawQtyTotal: number;
+  consumedRawQtyTotal: number;
+  rawMaterialVarianceQty: number;
+  rawMaterialWastageQty: number;
+  rawMaterialCostPaisa: number;
+  additionalCostPaisa: number;
+  totalCostPaisa: number;
+  unitCostPaisa: number;
+  wastageCostPaisa: number;
+}
+
+export interface ProductionYieldVarianceResponse {
+  items: ProductionYieldVarianceItem[];
+  summary: {
+    totalOrders: number;
+    totalPlannedOutputQty: number;
+    totalActualOutputQty: number;
+    totalWastageOutputQty: number;
+    totalYieldVarianceQty: number;
+    averageYieldRatePercent: number;
+    overallYieldVariancePercent: number;
+    overallWastageRatePercent: number;
+    totalProductionCostPaisa: number;
+    totalWastageCostPaisa: number;
+  };
 }
