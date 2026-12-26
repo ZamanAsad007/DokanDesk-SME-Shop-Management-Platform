@@ -63,6 +63,7 @@ export const bnTranslations = {
       adjustmentsTransfers: 'সমন্বয় ও স্থানান্তর',
       serialRegistry: 'সিরিয়াল / আইএমইআই তালিকা',
       production: 'উৎপাদন ও রেসিপি (BOM)',
+      hrPayroll: 'স্টাফ, উপস্থিতি ও বেতন',
       shopProfile: 'দোকানের প্রোফাইল',
       staffRoles: 'স্টাফ ও ভূমিকা',
       branches: 'শাখাসমূহ',

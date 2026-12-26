@@ -151,6 +151,19 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       Permission.PRODUCTION_MANAGE,
     ],
   },
+  {
+    type: ReportType.PAYROLL_SUMMARY,
+    name: 'Payroll Summary',
+    category: 'Financial',
+    description: 'Monthly payroll runs, commissions, advance recoveries, and net salaries paid.',
+    filters: ['branchId'],
+    anyPermission: [
+      Permission.REPORTS_ALL,
+      Permission.REPORTS_FINANCIAL,
+      Permission.HR_VIEW,
+      Permission.HR_PAYROLL,
+    ],
+  },
 ];
 
 export function filterVisibleReports(

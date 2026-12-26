@@ -20,6 +20,7 @@ export const ReportType = {
   CASH_BOOK: 'CASH_BOOK',
   PROMOTION_PERFORMANCE: 'PROMOTION_PERFORMANCE',
   PRODUCTION_YIELD_VARIANCE: 'PRODUCTION_YIELD_VARIANCE',
+  PAYROLL_SUMMARY: 'PAYROLL_SUMMARY',
 } as const;
 export type ReportType = (typeof ReportType)[keyof typeof ReportType];
 

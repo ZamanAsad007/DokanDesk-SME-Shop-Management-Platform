@@ -19,3 +19,4 @@ export * from './b2b/b2b.js';
 export * from './promotions/promotions.js';
 export * from './warranty/warranty.js';
 export * from './production/production.js';
+export * from './hr/hr.js';

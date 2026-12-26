@@ -146,6 +146,14 @@ model Tenant {
   production_orders     ProductionOrder[]
   production_order_items ProductionOrderItem[]
   wastage_logs          WastageLog[]
+  employees             Employee[]
+  salary_structures     SalaryStructure[]
+  attendance_records    AttendanceRecord[]
+  leave_records         LeaveRecord[]
+  salary_advances       SalaryAdvance[]
+  commission_rules      CommissionRule[]
+  payroll_runs          PayrollRun[]
+  payslips              Payslip[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -370,6 +378,10 @@ model Branch {
   production_counter ProductionCounter?
   production_orders ProductionOrder[]
   wastage_logs      WastageLog[]
+  employees         Employee[]
+  attendance_records AttendanceRecord[]
+  salary_advances   SalaryAdvance[]
+  payroll_runs      PayrollRun[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -398,6 +410,7 @@ model User {
   shifts               Shift[]
   sales                Sale[]
   report_exports       ReportExport[]
+  employee_profile     Employee?
 
   @@unique([tenant_id, email])
   @@index([tenant_id])
@@ -1258,6 +1271,8 @@ model MoneyAccount {
 
   transactions          AccountTransaction[]
   expenses              Expense[]
+  salary_advances       SalaryAdvance[]
+  payroll_runs          PayrollRun[]
 
   @@unique([tenant_id, name])
   @@index([tenant_id])
@@ -1337,6 +1352,7 @@ model Expense {
   updated_at       DateTime            @updatedAt @db.Timestamptz
 
   attachments      ExpenseAttachment[]
+  payroll_runs     PayrollRun[]
 
   @@unique([tenant_id, expense_number])
   @@index([tenant_id])
@@ -2207,4 +2223,304 @@ model WastageLog {
   @@index([tenant_id, production_order_id])
   @@index([tenant_id, product_id])
   @@map("wastage_logs")
+}
+
+// ================= PHASE 27: STAFF, ATTENDANCE & PAYROLL =================
+
+enum EmploymentStatus {
+  ACTIVE
+  ON_LEAVE
+  INACTIVE
+  TERMINATED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LATE
+  PAID_LEAVE
+  UNPAID_LEAVE
+  HOLIDAY
+}
+
+enum AttendanceCheckInMethod {
+  MANUAL
+  KIOSK_PIN
+}
+
+enum LeaveType {
+  CASUAL
+  SICK
+  ANNUAL
+  UNPAID
+  OTHER
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum AdvanceStatus {
+  PENDING
+  DISBURSED
+  RECOVERING
+  SETTLED
+  CANCELLED
+}
+
+enum CommissionBasis {
+  SALES_REVENUE
+  GROSS_PROFIT
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  REVIEWED
+  APPROVED
+  PAID
+  CANCELLED
+}
+
+model Employee {
+  id            String           @id @default(uuid()) @db.Uuid
+  tenant_id     String           @db.Uuid
+  tenant        Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id     String?          @db.Uuid
+  branch        Branch?          @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  user_id       String?          @unique @db.Uuid
+  user          User?            @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  employee_code String           @db.VarChar(64)
+  name          String           @db.VarChar(128)
+  phone         String?          @db.VarChar(32)
+  email         String?          @db.VarChar(191)
+  designation   String           @db.VarChar(128)
+  department    String?          @db.VarChar(128)
+  status        EmploymentStatus @default(ACTIVE)
+  joined_at     DateTime         @default(now()) @db.Date
+  terminated_at DateTime?        @db.Date
+  pin_hash      String?          @db.VarChar(255)
+  notes         String?          @db.Text
+  created_at    DateTime         @default(now()) @db.Timestamptz
+  updated_at    DateTime         @updatedAt @db.Timestamptz
+
+  salary_structures  SalaryStructure[]
+  attendance_records AttendanceRecord[]
+  leave_records      LeaveRecord[]
+  salary_advances    SalaryAdvance[]
+  commission_rules   CommissionRule[]
+  payslips           Payslip[]
+
+  @@unique([tenant_id, employee_code])
+  @@index([tenant_id, status])
+  @@index([tenant_id, branch_id])
+  @@map("employees")
+}
+
+model SalaryStructure {
+  id                        String   @id @default(uuid()) @db.Uuid
+  tenant_id                 String   @db.Uuid
+  tenant                    Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  employee_id               String   @db.Uuid
+  employee                  Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+  effective_from            DateTime @default(now()) @db.Date
+  base_salary_paisa         BigInt
+  house_rent_paisa          BigInt   @default(0)
+  transport_allowance_paisa BigInt   @default(0)
+  medical_allowance_paisa   BigInt   @default(0)
+  other_allowance_paisa     BigInt   @default(0)
+  tax_deduction_paisa       BigInt   @default(0)
+  other_deduction_paisa     BigInt   @default(0)
+  overtime_hourly_rate_paisa BigInt  @default(0)
+  is_active                 Boolean  @default(true)
+  notes                     String?  @db.VarChar(500)
+  created_at                DateTime @default(now()) @db.Timestamptz
+  updated_at                DateTime @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, employee_id, is_active])
+  @@map("salary_structures")
+}
+
+model AttendanceRecord {
+  id               String                  @id @default(uuid()) @db.Uuid
+  tenant_id        String                  @db.Uuid
+  tenant           Tenant                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  employee_id      String                  @db.Uuid
+  employee         Employee                @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+  branch_id        String                  @db.Uuid
+  branch           Branch                  @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  attendance_date  DateTime                @db.Date
+  status           AttendanceStatus
+  check_in_at      DateTime?               @db.Timestamptz
+  check_out_at     DateTime?               @db.Timestamptz
+  check_in_method  AttendanceCheckInMethod @default(MANUAL)
+  worked_minutes   Int                     @default(0)
+  overtime_minutes Int                     @default(0)
+  notes            String?                 @db.VarChar(500)
+  recorded_by      String?                 @db.Uuid
+  created_at       DateTime                @default(now()) @db.Timestamptz
+  updated_at       DateTime                @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, employee_id, attendance_date])
+  @@index([tenant_id, attendance_date])
+  @@index([tenant_id, branch_id, attendance_date])
+  @@map("attendance_records")
+}
+
+model LeaveRecord {
+  id          String      @id @default(uuid()) @db.Uuid
+  tenant_id   String      @db.Uuid
+  tenant      Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  employee_id String      @db.Uuid
+  employee    Employee    @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+  leave_type  LeaveType
+  status      LeaveStatus @default(PENDING)
+  start_date  DateTime    @db.Date
+  end_date    DateTime    @db.Date
+  total_days  Decimal     @db.Decimal(6, 2)
+  is_paid     Boolean     @default(true)
+  reason      String?     @db.Text
+  decision_notes String?  @db.VarChar(500)
+  approved_by String?     @db.Uuid
+  approved_at DateTime?   @db.Timestamptz
+  created_by  String?     @db.Uuid
+  created_at  DateTime    @default(now()) @db.Timestamptz
+  updated_at  DateTime    @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, employee_id, status])
+  @@index([tenant_id, start_date, end_date])
+  @@map("leave_records")
+}
+
+model SalaryAdvance {
+  id                      String        @id @default(uuid()) @db.Uuid
+  tenant_id               String        @db.Uuid
+  tenant                  Tenant        @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  employee_id             String        @db.Uuid
+  employee                Employee      @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+  branch_id               String?       @db.Uuid
+  branch                  Branch?       @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  money_account_id        String?       @db.Uuid
+  money_account           MoneyAccount? @relation(fields: [money_account_id], references: [id], onDelete: SetNull)
+  advance_number          String        @db.VarChar(64)
+  amount_paisa            BigInt
+  recovered_paisa         BigInt        @default(0)
+  remaining_paisa         BigInt
+  monthly_deduction_paisa BigInt?
+  status                  AdvanceStatus @default(DISBURSED)
+  issued_at               DateTime      @default(now()) @db.Timestamptz
+  reason                  String?       @db.VarChar(500)
+  notes                   String?       @db.Text
+  created_by              String?       @db.Uuid
+  created_at              DateTime      @default(now()) @db.Timestamptz
+  updated_at              DateTime      @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, advance_number])
+  @@index([tenant_id, employee_id, status])
+  @@map("salary_advances")
+}
+
+model CommissionRule {
+  id                   String          @id @default(uuid()) @db.Uuid
+  tenant_id            String          @db.Uuid
+  tenant               Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  employee_id          String?         @db.Uuid
+  employee             Employee?       @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+  name                 String          @db.VarChar(128)
+  basis                CommissionBasis
+  rate_percent         Decimal         @db.Decimal(5, 2)
+  min_threshold_paisa  BigInt          @default(0)
+  max_cap_paisa        BigInt?
+  apply_on_excess_only Boolean         @default(false)
+  is_active            Boolean         @default(true)
+  created_at           DateTime        @default(now()) @db.Timestamptz
+  updated_at           DateTime        @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, is_active])
+  @@index([tenant_id, employee_id])
+  @@map("commission_rules")
+}
+
+model PayrollRun {
+  id                           String           @id @default(uuid()) @db.Uuid
+  tenant_id                    String           @db.Uuid
+  tenant                       Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id                    String?          @db.Uuid
+  branch                       Branch?          @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  run_number                   String           @db.VarChar(64)
+  year                         Int
+  month                        Int
+  status                       PayrollRunStatus @default(DRAFT)
+  total_employees              Int              @default(0)
+  total_gross_paisa            BigInt           @default(0)
+  total_commission_paisa       BigInt           @default(0)
+  total_deductions_paisa       BigInt           @default(0)
+  total_advance_recovery_paisa BigInt           @default(0)
+  total_net_paisa              BigInt           @default(0)
+  money_account_id             String?          @db.Uuid
+  money_account                MoneyAccount?    @relation(fields: [money_account_id], references: [id], onDelete: SetNull)
+  expense_id                   String?          @db.Uuid
+  expense                      Expense?         @relation(fields: [expense_id], references: [id], onDelete: SetNull)
+  notes                        String?          @db.Text
+  created_by                   String?          @db.Uuid
+  reviewed_by                  String?          @db.Uuid
+  reviewed_at                  DateTime?        @db.Timestamptz
+  approved_by                  String?          @db.Uuid
+  approved_at                  DateTime?        @db.Timestamptz
+  paid_by                      String?          @db.Uuid
+  paid_at                      DateTime?        @db.Timestamptz
+  created_at                   DateTime         @default(now()) @db.Timestamptz
+  updated_at                   DateTime         @updatedAt @db.Timestamptz
+
+  payslips Payslip[]
+
+  @@unique([tenant_id, run_number])
+  @@index([tenant_id, year, month, status])
+  @@map("payroll_runs")
+}
+
+model Payslip {
+  id                     String     @id @default(uuid()) @db.Uuid
+  tenant_id              String     @db.Uuid
+  tenant                 Tenant     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  payroll_run_id         String     @db.Uuid
+  payroll_run            PayrollRun @relation(fields: [payroll_run_id], references: [id], onDelete: Cascade)
+  employee_id            String     @db.Uuid
+  employee               Employee   @relation(fields: [employee_id], references: [id], onDelete: Restrict)
+  payslip_number         String     @db.VarChar(64)
+  year                   Int
+  month                  Int
+  total_days_in_month    Int
+  payable_days           Decimal    @db.Decimal(6, 2)
+  present_days           Decimal    @db.Decimal(6, 2)
+  absent_days            Decimal    @db.Decimal(6, 2)
+  paid_leave_days        Decimal    @db.Decimal(6, 2)
+  unpaid_leave_days      Decimal    @db.Decimal(6, 2)
+  overtime_minutes       Int        @default(0)
+  base_salary_paisa      BigInt
+  allowances_paisa       BigInt     @default(0)
+  prorated_gross_paisa   BigInt
+  overtime_paisa         BigInt     @default(0)
+  bonus_paisa            BigInt     @default(0)
+  sales_revenue_paisa    BigInt     @default(0)
+  gross_profit_paisa     BigInt     @default(0)
+  commission_paisa       BigInt     @default(0)
+  total_earnings_paisa   BigInt
+  tax_deduction_paisa    BigInt     @default(0)
+  other_deductions_paisa BigInt     @default(0)
+  advance_recovery_paisa BigInt     @default(0)
+  total_deductions_paisa BigInt
+  net_pay_paisa          BigInt
+  advance_allocations    Json?
+  notes                  String?    @db.Text
+  created_at             DateTime   @default(now()) @db.Timestamptz
+  updated_at             DateTime   @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, payslip_number])
+  @@unique([payroll_run_id, employee_id])
+  @@index([tenant_id, employee_id, year, month])
+  @@map("payslips")
 }

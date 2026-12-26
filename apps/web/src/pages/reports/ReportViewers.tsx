@@ -3,6 +3,7 @@ import { BarChart3 } from 'lucide-react';
 import type {
   DeadStockResponse,
   LowStockReportResponse,
+  PayrollSummaryReportResponse,
   ProductionYieldVarianceResponse,
   PromotionPerformanceResponse,
   SalesByBranchResponse,
@@ -1017,6 +1018,84 @@ export function ReportViewer({ reportType, data, currency }: ReportViewerProps) 
                       </TableCell>
                       <TableCell className="text-right">
                         <MoneyDisplay paisa={item.unitCostPaisa} currency={currency} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    case ReportType.PAYROLL_SUMMARY: {
+      const payroll = data as PayrollSummaryReportResponse;
+      return (
+        <div className="space-y-4">
+          <KpiRow
+            currency={currency}
+            cards={[
+              { label: 'Payroll Runs', text: String(payroll.summary.totalRuns) },
+              { label: 'Total Gross', paisa: payroll.summary.totalGrossPaisa },
+              {
+                label: 'Total Commissions',
+                paisa: payroll.summary.totalCommissionPaisa,
+                tone: 'positive',
+              },
+              {
+                label: 'Paid Net Total',
+                paisa: payroll.summary.paidNetPaisa,
+                tone: 'positive',
+              },
+            ]}
+          />
+          {payroll.items.length === 0 ? (
+            <EmptyState
+              icon={BarChart3}
+              title="No payroll runs"
+              description="Generate a monthly payroll run in Staff & Payroll to view summary metrics."
+            />
+          ) : (
+            <div className="rounded-lg border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Run #</TableHead>
+                    <TableHead>Period</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Staff</TableHead>
+                    <TableHead className="text-right">Gross</TableHead>
+                    <TableHead className="text-right">Commission</TableHead>
+                    <TableHead className="text-right">Adv. Recovery</TableHead>
+                    <TableHead className="text-right">Net Pay</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {payroll.items.map((item) => (
+                    <TableRow key={item.runId}>
+                      <TableCell>
+                        <div className="font-mono text-xs font-medium">{item.runNumber}</div>
+                        <div className="text-xs text-muted-foreground">{item.branchName}</div>
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {item.year}-{String(item.month).padStart(2, '0')}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{item.status}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{item.totalEmployees}</TableCell>
+                      <TableCell className="text-right">
+                        <MoneyDisplay paisa={item.totalGrossPaisa} currency={currency} />
+                      </TableCell>
+                      <TableCell className="text-right text-emerald-700">
+                        <MoneyDisplay paisa={item.totalCommissionPaisa} currency={currency} />
+                      </TableCell>
+                      <TableCell className="text-right text-amber-700">
+                        <MoneyDisplay paisa={item.totalAdvanceRecoveryPaisa} currency={currency} />
+                      </TableCell>
+                      <TableCell className="text-right font-semibold">
+                        <MoneyDisplay paisa={item.totalNetPaisa} currency={currency} />
                       </TableCell>
                     </TableRow>
                   ))}

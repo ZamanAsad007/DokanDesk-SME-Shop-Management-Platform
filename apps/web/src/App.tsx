@@ -19,6 +19,7 @@ import { InventoryMovementsPage } from '@/pages/inventory/InventoryMovementsPage
 import { InventoryOperationsPage } from '@/pages/inventory/InventoryOperationsPage';
 import { SerialsPage } from '@/pages/inventory/SerialsPage';
 import { ProductionPage } from '@/pages/production/ProductionPage';
+import { HrPayrollPage } from '@/pages/hr/HrPayrollPage';
 import { ShopSettingsPage } from '@/pages/settings/ShopSettingsPage';
 import { UsersSettingsPage } from '@/pages/settings/UsersSettingsPage';
 import { BranchesSettingsPage } from '@/pages/settings/BranchesSettingsPage';
@@ -361,6 +362,16 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.PRODUCTION_VIEW, Permission.PRODUCTION_MANAGE]}>
               <ProductionPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/hr"
+          element={
+            <ProtectedRoute
+              anyPermission={[Permission.HR_VIEW, Permission.HR_ATTENDANCE, Permission.HR_PAYROLL]}
+            >
+              <HrPayrollPage />
             </ProtectedRoute>
           }
         />

@@ -367,6 +367,10 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
           startDate,
           endDate,
         });
+      case ReportType.PAYROLL_SUMMARY:
+        return this.reportsService.getPayrollSummary(tenantId, {
+          branchId,
+        });
       default:
         throw new BadRequestException({
           code: ApiErrorCode.BAD_REQUEST,
@@ -419,6 +423,12 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
         Permission.REPORTS_STOCK,
         Permission.PRODUCTION_VIEW,
         Permission.PRODUCTION_MANAGE,
+      ],
+      [ReportType.PAYROLL_SUMMARY]: [
+        Permission.REPORTS_ALL,
+        Permission.REPORTS_FINANCIAL,
+        Permission.HR_VIEW,
+        Permission.HR_PAYROLL,
       ],
     };
 

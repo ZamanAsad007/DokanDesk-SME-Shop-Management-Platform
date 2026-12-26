@@ -521,6 +521,44 @@ export class ReportExportRendererService {
         };
       }
 
+      case ReportType.PAYROLL_SUMMARY: {
+        const items: any[] = data.items ?? [];
+        const s = data.summary ?? {};
+        return {
+          title: 'Payroll Summary Report',
+          subtitle: `Generated: ${nowStr} UTC`,
+          summaryPairs: [
+            ['Payroll Runs', String(s.totalRuns ?? items.length)],
+            ['Total Gross', money(s.totalGrossPaisa ?? 0)],
+            ['Total Commissions', money(s.totalCommissionPaisa ?? 0)],
+            ['Total Advance Recovery', money(s.totalAdvanceRecoveryPaisa ?? 0)],
+            ['Paid Net Total', money(s.paidNetPaisa ?? 0)],
+          ],
+          headers: [
+            'Run #',
+            'Period',
+            'Branch',
+            'Status',
+            'Employees',
+            'Gross (Paisa)',
+            'Commissions (Paisa)',
+            'Advance Recovery (Paisa)',
+            'Net Pay (Paisa)',
+          ],
+          rows: items.map((r) => [
+            r.runNumber,
+            `${r.year}-${String(r.month).padStart(2, '0')}`,
+            r.branchName,
+            r.status,
+            r.totalEmployees,
+            r.totalGrossPaisa,
+            r.totalCommissionPaisa,
+            r.totalAdvanceRecoveryPaisa,
+            r.totalNetPaisa,
+          ]),
+        };
+      }
+
       case ReportType.CASH_BOOK:
       default: {
         const entries: any[] = data.entries ?? [];

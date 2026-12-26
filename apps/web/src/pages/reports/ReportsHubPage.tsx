@@ -159,6 +159,8 @@ export function ReportsHubPage() {
           return reportsApi.getPromotionPerformance(dateRange);
         case ReportType.PRODUCTION_YIELD_VARIANCE:
           return reportsApi.getProductionYieldVariance(dateRange);
+        case ReportType.PAYROLL_SUMMARY:
+          return reportsApi.getPayrollSummary({ branchId: activeBranchParam });
         default:
           return null;
       }

@@ -86,6 +86,11 @@ export const Permission = {
   // Production / Recipes (Phase 26)
   PRODUCTION_VIEW: 'production.view',
   PRODUCTION_MANAGE: 'production.manage',
+
+  // Staff, Attendance & Payroll (Phase 27)
+  HR_VIEW: 'hr.view',
+  HR_ATTENDANCE: 'hr.attendance',
+  HR_PAYROLL: 'hr.payroll',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -134,6 +139,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.WARRANTY_MANAGE,
     Permission.PRODUCTION_VIEW,
     Permission.PRODUCTION_MANAGE,
+    Permission.HR_VIEW,
+    Permission.HR_ATTENDANCE,
+    Permission.HR_PAYROLL,
   ],
 
   [Role.CASHIER]: [
@@ -165,6 +173,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.REPORTS_FINANCIAL,
     Permission.AUDIT_VIEW,
     Permission.PRODUCTION_VIEW,
+    Permission.HR_VIEW,
+    Permission.HR_PAYROLL,
   ],
 
   [Role.STOREKEEPER]: [
@@ -179,6 +189,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.WARRANTY_VIEW,
     Permission.PRODUCTION_VIEW,
     Permission.PRODUCTION_MANAGE,
+    Permission.HR_VIEW,
+    Permission.HR_ATTENDANCE,
   ],
 };
 
