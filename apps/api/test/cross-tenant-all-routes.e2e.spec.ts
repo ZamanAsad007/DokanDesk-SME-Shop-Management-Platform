@@ -58,6 +58,9 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     warrantyClaimId: '',
     recipeId: '',
     productionOrderId: '',
+    employeeId: '',
+    payrollRunId: '',
+    payslipId: '',
   };
 
   beforeAll(async () => {
@@ -433,6 +436,28 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       });
     expect(prodOrderRes.status).toBe(201);
     alphaIds.productionOrderId = prodOrderRes.body.data.id;
+
+    // Seed HR Employee & Payroll Run for Alpha
+    const empRes = await request(server)
+      .post('/api/v1/hr/employees')
+      .set(harness.alpha.authHeaders)
+      .send({
+        branchId: harness.alpha.branchId,
+        name: 'Alpha Secret Staff',
+        designation: 'Manager',
+        joinedAt: '2026-01-01',
+        salaryStructure: { baseSalaryPaisa: 1_000_000 },
+      });
+    expect(empRes.status).toBe(201);
+    alphaIds.employeeId = empRes.body.data.id;
+
+    const runRes = await request(server)
+      .post('/api/v1/hr/payroll-runs')
+      .set(harness.alpha.authHeaders)
+      .send({ year: 2026, month: 4 });
+    expect(runRes.status).toBe(201);
+    alphaIds.payrollRunId = runRes.body.data.id;
+    alphaIds.payslipId = runRes.body.data.payslips[0].id;
   });
 
   afterAll(async () => {
@@ -562,6 +587,10 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/warranty/claims/${alphaIds.warrantyClaimId}`,
       `/api/v1/production/recipes/${alphaIds.recipeId}`,
       `/api/v1/production/orders/${alphaIds.productionOrderId}`,
+      `/api/v1/hr/employees/${alphaIds.employeeId}`,
+      `/api/v1/hr/payroll-runs/${alphaIds.payrollRunId}`,
+      `/api/v1/hr/payslips/${alphaIds.payslipId}`,
+      `/api/v1/hr/payslips/${alphaIds.payslipId}/pdf`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
@@ -597,6 +626,14 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/production/wastage',
       '/api/v1/production/reports/yield-variance',
       '/api/v1/reports/production/yield-variance',
+      '/api/v1/hr/employees',
+      '/api/v1/hr/attendance',
+      '/api/v1/hr/leaves',
+      '/api/v1/hr/advances',
+      '/api/v1/hr/commission-rules',
+      '/api/v1/hr/payroll-runs',
+      '/api/v1/hr/reports/payroll-summary',
+      '/api/v1/reports/hr/payroll-summary',
       '/api/v1/reports/inventory/stock-valuation',
       '/api/v1/accounts/cash-book',
       '/api/v1/accounts/day-book',

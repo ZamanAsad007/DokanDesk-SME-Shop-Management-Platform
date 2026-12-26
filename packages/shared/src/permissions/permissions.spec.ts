@@ -70,6 +70,16 @@ describe('RBAC Permissions Matrix', () => {
     expect(hasPermission(Role.CASHIER, Permission.PRODUCTION_VIEW)).toBe(false);
   });
 
+  it('Manager has HR attendance & payroll, Accountant has HR payroll, Storekeeper has HR attendance, Cashier has none', () => {
+    expect(hasPermission(Role.MANAGER, Permission.HR_ATTENDANCE)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.HR_PAYROLL)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.HR_PAYROLL)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.HR_ATTENDANCE)).toBe(false);
+    expect(hasPermission(Role.STOREKEEPER, Permission.HR_ATTENDANCE)).toBe(true);
+    expect(hasPermission(Role.STOREKEEPER, Permission.HR_PAYROLL)).toBe(false);
+    expect(hasPermission(Role.CASHIER, Permission.HR_VIEW)).toBe(false);
+  });
+
   it('getRolePermissions returns an immutable list of permissions', () => {
     const cashierPerms = getRolePermissions(Role.CASHIER);
     expect(cashierPerms).toContain(Permission.SALES_CREATE);
