@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { CustomersModule } from '../customers/customers.module.js';
 import { AccountsModule } from '../accounts/accounts.module.js';
+import { AccountingCoreModule } from '../accounting/accounting-core.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { B2bService } from './b2b.service.js';
 import { B2bController } from './b2b.controller.js';
@@ -17,6 +18,7 @@ import { B2bDocumentPdfService } from './services/b2b-document-pdf.service.js';
     InventoryModule,
     CustomersModule,
     AccountsModule,
+    AccountingCoreModule,
     NotificationsModule,
   ],
   controllers: [B2bController, B2bPublicController],

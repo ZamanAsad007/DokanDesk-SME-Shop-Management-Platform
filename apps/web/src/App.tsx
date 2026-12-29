@@ -38,6 +38,11 @@ import { ReportsHubPage } from '@/pages/reports/ReportsHubPage';
 import { ExpensesPage } from '@/pages/accounts/ExpensesPage';
 import { AccountsPage } from '@/pages/accounts/AccountsPage';
 import { CashBookPage } from '@/pages/accounts/CashBookPage';
+import { ChartOfAccountsPage } from '@/pages/accounting/ChartOfAccountsPage';
+import { JournalEntriesPage } from '@/pages/accounting/JournalEntriesPage';
+import { FinancialStatementsPage } from '@/pages/accounting/FinancialStatementsPage';
+import { AccountingPeriodsPage } from '@/pages/accounting/AccountingPeriodsPage';
+import { BankReconciliationPage } from '@/pages/accounting/BankReconciliationPage';
 import { AuditLogsPage } from '@/pages/platform/AuditLogsPage';
 import { JobsAndNotificationsPage } from '@/pages/platform/JobsAndNotificationsPage';
 import { SuperAdminPage } from '@/pages/super-admin/SuperAdminPage';
@@ -125,6 +130,65 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.ACCOUNTS_VIEW]}>
               <CashBookPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/accounting/chart-of-accounts"
+          element={
+            <ProtectedRoute
+              anyPermission={[Permission.ACCOUNTS_VIEW, Permission.ACCOUNTING_JOURNAL]}
+            >
+              <ChartOfAccountsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/accounting/journal"
+          element={
+            <ProtectedRoute
+              anyPermission={[Permission.ACCOUNTS_VIEW, Permission.ACCOUNTING_JOURNAL]}
+            >
+              <JournalEntriesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/accounting/reports"
+          element={
+            <ProtectedRoute
+              anyPermission={[
+                Permission.ACCOUNTS_VIEW,
+                Permission.ACCOUNTING_JOURNAL,
+                Permission.REPORTS_FINANCIAL,
+                Permission.REPORTS_ALL,
+              ]}
+            >
+              <FinancialStatementsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/accounting/periods"
+          element={
+            <ProtectedRoute
+              anyPermission={[
+                Permission.ACCOUNTS_VIEW,
+                Permission.ACCOUNTING_JOURNAL,
+                Permission.ACCOUNTING_CLOSE_PERIOD,
+              ]}
+            >
+              <AccountingPeriodsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/accounting/reconciliation"
+          element={
+            <ProtectedRoute
+              anyPermission={[Permission.ACCOUNTS_MANAGE, Permission.ACCOUNTING_JOURNAL]}
+            >
+              <BankReconciliationPage />
             </ProtectedRoute>
           }
         />

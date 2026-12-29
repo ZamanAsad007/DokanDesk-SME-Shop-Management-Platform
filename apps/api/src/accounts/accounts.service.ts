@@ -15,6 +15,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
+import { AccountingService } from '../accounting/accounting.service.js';
 import {
   ApiErrorCode,
   computeSimplePnl,
@@ -86,6 +87,7 @@ export class AccountsService implements OnModuleInit {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ExpenseAttachmentService)
     private readonly attachmentService: ExpenseAttachmentService,
+    @Inject(AccountingService) private readonly accountingService: AccountingService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -338,6 +340,16 @@ export class AccountsService implements OnModuleInit {
             created_by: userId,
           },
         });
+
+        await this.accountingService.autoPostMoneyAccountOpeningInternal(tx, {
+          tenantId,
+          branchId: dto.branchId ?? null,
+          accountId: account.id,
+          accountName: account.name,
+          accountType: account.type,
+          amountPaisa: Number(openingBalance),
+          userId,
+        });
       }
 
       await tx.auditLog.create({
@@ -559,6 +571,7 @@ export class AccountsService implements OnModuleInit {
     const disallowNegative = dto.type === AccountTransactionType.WITHDRAWAL;
 
     return await this.prisma.$transaction(async (tx) => {
+      const occurredAt = dto.occurredAt ?? new Date();
       const entry = await this.appendTransactionInternal(tx, {
         tenantId,
         accountId,
@@ -570,9 +583,23 @@ export class AccountsService implements OnModuleInit {
         referenceId: dto.referenceId ?? null,
         parentEntryId: dto.parentEntryId ?? null,
         notes: dto.notes ?? null,
-        occurredAt: dto.occurredAt ?? new Date(),
+        occurredAt,
         userId,
         disallowNegative,
+      });
+
+      await this.accountingService.autoPostManualAccountTxInternal(tx, {
+        tenantId,
+        branchId: dto.branchId ?? account.branch_id ?? null,
+        accountTxId: entry.id,
+        accountName: account.name,
+        accountType: account.type,
+        txType: dto.type,
+        isInflow: direction === AccountTransactionDirection.INFLOW,
+        occurredAt,
+        amountPaisa: dto.amountPaisa,
+        notes: dto.notes ?? null,
+        userId,
       });
 
       await tx.auditLog.create({
@@ -618,9 +645,15 @@ export class AccountsService implements OnModuleInit {
       // Lock both accounts in deterministic UUID order to eliminate deadlocks
       const orderedIds = [dto.fromAccountId, dto.toAccountId].sort();
       const lockedRows = await tx.$queryRaw<
-        Array<{ id: string; name: string; current_balance_paisa: string; is_active: boolean }>
+        Array<{
+          id: string;
+          name: string;
+          type: MoneyAccountType;
+          current_balance_paisa: string;
+          is_active: boolean;
+        }>
       >`
-        SELECT id, name, current_balance_paisa, is_active
+        SELECT id, name, type, current_balance_paisa, is_active
         FROM money_accounts
         WHERE tenant_id = ${tenantId}::uuid
           AND id IN (${orderedIds[0]}::uuid, ${orderedIds[1]}::uuid)
@@ -702,6 +735,19 @@ export class AccountsService implements OnModuleInit {
       await tx.moneyAccount.update({
         where: { id: dto.toAccountId },
         data: { current_balance_paisa: newToBal },
+      });
+
+      await this.accountingService.autoPostMoneyTransferInternal(tx, {
+        tenantId,
+        branchId: dto.branchId ?? null,
+        transferId,
+        fromAccountType: fromAcc.type,
+        toAccountType: toAcc.type,
+        fromAccountName: fromAcc.name,
+        toAccountName: toAcc.name,
+        occurredAt,
+        amountPaisa: dto.amountPaisa,
+        userId,
       });
 
       await tx.auditLog.create({
@@ -930,6 +976,18 @@ export class AccountsService implements OnModuleInit {
         disallowNegative: false,
       });
 
+      await this.accountingService.autoPostExpenseInternal(tx, {
+        tenantId,
+        branchId: expense.branch_id,
+        expenseId: expense.id,
+        expenseNumber,
+        title: dto.title,
+        moneyAccountType: account.type,
+        expenseDate,
+        amountPaisa: dto.amountPaisa,
+        userId,
+      });
+
       await tx.auditLog.create({
         data: {
           tenant_id: tenantId,
@@ -1038,6 +1096,7 @@ export class AccountsService implements OnModuleInit {
     return await this.prisma.$transaction(async (tx) => {
       const expense = await tx.expense.findFirst({
         where: { id: expenseId, tenant_id: tenantId },
+        include: { money_account: { select: { type: true } } },
       });
 
       if (!expense) {
@@ -1092,6 +1151,18 @@ export class AccountsService implements OnModuleInit {
         notes: `Void expense ${expense.expense_number}: ${dto.reason}`,
         userId,
         disallowNegative: false,
+      });
+
+      await this.accountingService.autoPostExpenseVoidInternal(tx, {
+        tenantId,
+        branchId: expense.branch_id,
+        expenseId: expense.id,
+        expenseNumber: expense.expense_number,
+        reason: dto.reason,
+        moneyAccountType: expense.money_account.type,
+        voidDate: new Date(),
+        amountPaisa: Number(expense.amount_paisa),
+        userId,
       });
 
       await tx.auditLog.create({

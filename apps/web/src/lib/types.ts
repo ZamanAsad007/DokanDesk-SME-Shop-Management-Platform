@@ -1251,11 +1251,14 @@ export interface ReconciliationRunItem {
   supplierDiscrepancies: number;
   accountsChecked: number;
   accountDiscrepancies: number;
+  journalChecked?: number;
+  journalDiscrepancies?: number;
   details: {
     stockDiscrepancies?: Array<Record<string, unknown>>;
     customerDiscrepancies?: Array<Record<string, unknown>>;
     supplierDiscrepancies?: Array<Record<string, unknown>>;
     accountDiscrepancies?: Array<Record<string, unknown>>;
+    journalDiscrepancies?: Array<Record<string, unknown>>;
   } | null;
   triggeredBy: string;
   startedAt: string;
@@ -2214,4 +2217,245 @@ export interface PayrollSummaryReportResponse {
     totalNetPaisa: number;
     paidNetPaisa: number;
   };
+}
+
+// ================= PHASE 28: DOUBLE-ENTRY ACCOUNTING =================
+
+export interface ChartOfAccountRecord {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+  type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
+  normal_balance: 'DEBIT' | 'CREDIT';
+  parent_id: string | null;
+  system_key: string | null;
+  description: string | null;
+  is_system: boolean;
+  is_active: boolean;
+  debitPaisa: number;
+  creditPaisa: number;
+  netBalancePaisa: number;
+  parent?: { id: string; code: string; name: string } | null;
+}
+
+export interface JournalLineRecord {
+  id: string;
+  journal_entry_id: string;
+  account_id: string;
+  branch_id: string | null;
+  debit_paisa: number;
+  credit_paisa: number;
+  description: string | null;
+  line_order: number;
+  account?: { id: string; code: string; name: string; type: string };
+}
+
+export interface JournalEntryRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  period_id: string | null;
+  entry_number: string;
+  entry_date: string;
+  source: string;
+  status: 'DRAFT' | 'PENDING_APPROVAL' | 'POSTED' | 'REJECTED' | 'REVERSED';
+  reference_type: string | null;
+  reference_id: string | null;
+  description: string;
+  total_debit_paisa: number;
+  total_credit_paisa: number;
+  reversed_entry_id: string | null;
+  is_compensating: boolean;
+  approved_by: string | null;
+  approved_at: string | null;
+  rejected_by: string | null;
+  rejected_at: string | null;
+  rejection_reason: string | null;
+  posted_at: string | null;
+  created_at: string;
+  branch?: { id: string; name: string; code: string } | null;
+  period?: { id: string; name: string; status: 'OPEN' | 'CLOSED' } | null;
+  lines: JournalLineRecord[];
+}
+
+export interface AccountingPeriodRecord {
+  id: string;
+  tenant_id: string;
+  year: number;
+  month: number;
+  name: string;
+  start_date: string;
+  end_date: string;
+  status: 'OPEN' | 'CLOSED';
+  closed_by: string | null;
+  closed_at: string | null;
+  notes: string | null;
+  _count?: { journal_entries: number };
+}
+
+export interface TrialBalanceResponse {
+  period: { startDate: string | null; asOfDate: string; branchId: string | null };
+  rows: Array<{
+    accountId: string;
+    code: string;
+    name: string;
+    type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
+    normalBalance: 'DEBIT' | 'CREDIT';
+    debitPaisa: number;
+    creditPaisa: number;
+    netBalancePaisa: number;
+    closingDebitPaisa: number;
+    closingCreditPaisa: number;
+  }>;
+  totalDebitsPaisa: number;
+  totalCreditsPaisa: number;
+  totalClosingDebitPaisa: number;
+  totalClosingCreditPaisa: number;
+  isBalanced: boolean;
+}
+
+export interface GeneralLedgerResponse {
+  account: {
+    id: string;
+    code: string;
+    name: string;
+    type: string;
+    normalBalance: 'DEBIT' | 'CREDIT';
+  } | null;
+  openingBalancePaisa: number;
+  periodDebitPaisa: number;
+  periodCreditPaisa: number;
+  closingBalancePaisa: number;
+  entries: Array<{
+    id: string;
+    journalEntryId: string;
+    entryNumber: string;
+    entryDate: string;
+    source: string;
+    status: string;
+    accountId?: string;
+    accountCode?: string;
+    accountName?: string;
+    description: string;
+    debitPaisa: number;
+    creditPaisa: number;
+    runningBalancePaisa: number | null;
+  }>;
+  meta: PaginationMeta;
+}
+
+export interface DoubleEntryPnlResponse {
+  period: { startDate: string | null; endDate: string | null; branchId: string | null };
+  revenueAccounts: Array<{
+    accountId: string;
+    code: string;
+    name: string;
+    systemKey: string | null;
+    amountPaisa: number;
+  }>;
+  netRevenuePaisa: number;
+  cogsAccounts: Array<{ accountId: string; code: string; name: string; amountPaisa: number }>;
+  cogsPaisa: number;
+  grossProfitPaisa: number;
+  grossMarginPercent: number;
+  operatingExpenseAccounts: Array<{
+    accountId: string;
+    code: string;
+    name: string;
+    amountPaisa: number;
+  }>;
+  operatingExpensesPaisa: number;
+  netProfitPaisa: number;
+  netMarginPercent: number;
+}
+
+export interface BalanceSheetResponse {
+  asOfDate: string;
+  branchId: string | null;
+  assets: Array<{ accountId: string; code: string; name: string; balancePaisa: number }>;
+  totalAssetsPaisa: number;
+  liabilities: Array<{ accountId: string; code: string; name: string; balancePaisa: number }>;
+  totalLiabilitiesPaisa: number;
+  equity: Array<{ accountId: string; code: string; name: string; balancePaisa: number }>;
+  currentNetIncomePaisa: number;
+  totalEquityPaisa: number;
+  totalLiabilitiesAndEquityPaisa: number;
+  isBalanced: boolean;
+}
+
+export interface CashFlowSummaryResponse {
+  period: { startDate: string | null; endDate: string | null; branchId: string | null };
+  openingCashPaisa: number;
+  totalInflowsPaisa: number;
+  totalOutflowsPaisa: number;
+  operatingNetPaisa: number;
+  financingAndOtherNetPaisa: number;
+  netCashChangePaisa: number;
+  closingCashPaisa: number;
+  breakdownBySource: Array<{
+    source: string;
+    inflowPaisa: number;
+    outflowPaisa: number;
+    netPaisa: number;
+  }>;
+}
+
+export interface BankStatementLineRecord {
+  id: string;
+  statement_id: string;
+  line_number: number;
+  tx_date: string;
+  description: string;
+  reference: string | null;
+  debit_paisa: number;
+  credit_paisa: number;
+  balance_paisa: number | null;
+  status: 'UNMATCHED' | 'MATCHED' | 'EXCLUDED';
+  matched_account_tx_id: string | null;
+  matched_journal_entry_id: string | null;
+  notes: string | null;
+}
+
+export interface BankReconciliationRecord {
+  id: string;
+  money_account_id: string;
+  statement_id: string;
+  reconciliation_date: string;
+  statement_ending_balance_paisa: number;
+  book_balance_paisa: number;
+  matched_count: number;
+  unmatched_statement_count: number;
+  difference_paisa: number;
+  status: 'IN_PROGRESS' | 'COMPLETED';
+  notes: string | null;
+  completed_at: string | null;
+}
+
+export interface BankStatementRecord {
+  id: string;
+  money_account_id: string;
+  statement_name: string;
+  file_name: string;
+  period_start: string;
+  period_end: string;
+  opening_balance_paisa: number;
+  closing_balance_paisa: number;
+  total_lines: number;
+  matched_lines: number;
+  status: 'IMPORTED' | 'RECONCILING' | 'RECONCILED';
+  created_at: string;
+  money_account?: {
+    id: string;
+    name: string;
+    type: MoneyAccountType;
+    current_balance_paisa: number;
+  };
+  lines?: BankStatementLineRecord[];
+  reconciliations?: BankReconciliationRecord[];
+}
+
+export interface BankStatementDetailResponse {
+  statement: BankStatementRecord & { lines: BankStatementLineRecord[] };
+  bookTransactions: Array<AccountTransaction & { isMatchedToThisStatement: boolean }>;
 }

@@ -19,6 +19,7 @@ import {
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
+import { AccountingService } from '../accounting/accounting.service.js';
 import {
   calculatePurchaseInvoiceTotals,
   calculatePurchaseReturnTotals,
@@ -50,6 +51,7 @@ export class PurchasingService implements OnModuleInit {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(InventoryService) private readonly inventoryService: InventoryService,
     @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
+    @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -446,6 +448,19 @@ export class PurchasingService implements OnModuleInit {
         });
 
         // If immediate payment was made at invoice creation
+        if (this.accountingService) {
+          await this.accountingService.autoPostPurchaseInternal(tx, {
+            tenantId,
+            branchId: dto.branchId,
+            purchaseInvoiceId: invoice.id,
+            invoiceNumber: invoice.invoice_number,
+            receivedDate: invoice.received_date ?? new Date(),
+            totalPaisa: Number(totalInvoicePaisa),
+            taxPaisa: dto.taxPaisa ?? 0,
+            userId,
+          });
+        }
+
         if (paidAmountPaisa > 0n) {
           const paymentNumber = `PAY-${Date.now().toString(36).toUpperCase()}-${Math.floor(
             1000 + Math.random() * 9000,
@@ -498,6 +513,19 @@ export class PurchasingService implements OnModuleInit {
               referenceId: payment.id,
               notes: `Payment for invoice ${invoice.invoice_number}`,
               occurredAt: invoice.received_date ?? new Date(),
+              userId,
+            });
+          }
+
+          if (this.accountingService) {
+            await this.accountingService.autoPostSupplierPaymentInternal(tx, {
+              tenantId,
+              branchId: dto.branchId,
+              paymentId: payment.id,
+              paymentNumber,
+              paymentMethod: dto.paymentMethod ?? 'CASH',
+              paymentDate: invoice.received_date ?? new Date(),
+              amountPaisa: Number(paidAmountPaisa),
               userId,
             });
           }
@@ -677,6 +705,18 @@ export class PurchasingService implements OnModuleInit {
         });
       }
 
+      if (this.accountingService) {
+        await this.accountingService.autoPostSupplierPaymentInternal(tx, {
+          tenantId,
+          paymentId: payment.id,
+          paymentNumber,
+          paymentMethod: dto.paymentMethod,
+          paymentDate: dto.paymentDate ?? new Date(),
+          amountPaisa: dto.amountPaisa,
+          userId,
+        });
+      }
+
       return payment;
     });
   }
@@ -845,6 +885,18 @@ export class PurchasingService implements OnModuleInit {
         where: { id: dto.supplierId },
         data: { current_balance_paisa: balanceAfterReturn },
       });
+
+      if (this.accountingService) {
+        await this.accountingService.autoPostPurchaseReturnInternal(tx, {
+          tenantId,
+          branchId: dto.branchId,
+          purchaseReturnId: returnRecord.id,
+          returnNumber,
+          returnDate: dto.returnDate ?? new Date(),
+          totalReturnPaisa: Number(totalReturnPaisa),
+          userId,
+        });
+      }
 
       return await tx.purchaseReturn.findUnique({
         where: { id: returnRecord.id },

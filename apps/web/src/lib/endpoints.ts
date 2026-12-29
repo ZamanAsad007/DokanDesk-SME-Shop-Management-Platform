@@ -109,6 +109,18 @@ import type {
   WastageLogRecord,
   WastageReason,
   WastageType,
+  AccountingPeriodRecord,
+  BalanceSheetResponse,
+  BankReconciliationRecord,
+  BankStatementDetailResponse,
+  BankStatementLineRecord,
+  BankStatementRecord,
+  CashFlowSummaryResponse,
+  ChartOfAccountRecord,
+  DoubleEntryPnlResponse,
+  GeneralLedgerResponse,
+  JournalEntryRecord,
+  TrialBalanceResponse,
 } from './types';
 import type {
   AccountTransactionDirection,
@@ -1602,4 +1614,145 @@ export const hrApi = {
 
   getPayrollSummary: (query: { year?: number; month?: number; branchId?: string } = {}) =>
     apiRequest<PayrollSummaryReportResponse>('/hr/reports/payroll-summary', { query }),
+};
+
+export const accountingApi = {
+  listChartOfAccounts: (query: { type?: string; isActive?: boolean; search?: string } = {}) =>
+    apiRequest<ChartOfAccountRecord[]>('/accounting/chart-of-accounts', { query }),
+
+  createChartAccount: (data: {
+    code: string;
+    name: string;
+    type: string;
+    normalBalance?: string;
+    parentId?: string | null;
+    description?: string | null;
+  }) => apiRequest<ChartOfAccountRecord>('/accounting/chart-of-accounts', { method: 'POST', body: data }),
+
+  updateChartAccount: (
+    id: string,
+    data: { name?: string; parentId?: string | null; description?: string | null; isActive?: boolean },
+  ) => apiRequest<ChartOfAccountRecord>(`/accounting/chart-of-accounts/${id}`, { method: 'PATCH', body: data }),
+
+  listJournalEntries: (
+    query: {
+      status?: string;
+      source?: string;
+      branchId?: string;
+      accountId?: string;
+      startDate?: string;
+      endDate?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<JournalEntryRecord[]>('/accounting/journal-entries', { query }),
+
+  getJournalEntry: (id: string) =>
+    apiRequest<JournalEntryRecord>(`/accounting/journal-entries/${id}`),
+
+  createManualJournalEntry: (data: {
+    entryDate?: string;
+    branchId?: string | null;
+    description: string;
+    submitForApproval?: boolean;
+    lines: Array<{ accountId: string; debitPaisa: number; creditPaisa: number; description?: string | null }>;
+  }) => apiRequest<JournalEntryRecord>('/accounting/journal-entries', { method: 'POST', body: data }),
+
+  submitJournalEntry: (id: string) =>
+    apiRequest<JournalEntryRecord>(`/accounting/journal-entries/${id}/submit`, { method: 'POST' }),
+
+  approveJournalEntry: (id: string) =>
+    apiRequest<JournalEntryRecord>(`/accounting/journal-entries/${id}/approve`, { method: 'POST' }),
+
+  rejectJournalEntry: (id: string, reason: string) =>
+    apiRequest<JournalEntryRecord>(`/accounting/journal-entries/${id}/reject`, {
+      method: 'POST',
+      body: { reason },
+    }),
+
+  reverseJournalEntry: (id: string, data: { reversalDate?: string; reason: string }) =>
+    apiRequest<JournalEntryRecord>(`/accounting/journal-entries/${id}/reverse`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  listAccountingPeriods: () =>
+    apiRequest<AccountingPeriodRecord[]>('/accounting/periods'),
+
+  closeAccountingPeriod: (data: { year: number; month: number; notes?: string | null }) =>
+    apiRequest<AccountingPeriodRecord>('/accounting/periods/close', { method: 'POST', body: data }),
+
+  getTrialBalance: (query: { startDate?: string; asOfDate?: string; branchId?: string; includeZero?: boolean } = {}) =>
+    apiRequest<TrialBalanceResponse>('/accounting/reports/trial-balance', { query }),
+
+  getGeneralLedger: (
+    query: { accountId?: string; branchId?: string; startDate?: string; endDate?: string; page?: number; limit?: number } = {},
+  ) => apiRequest<GeneralLedgerResponse>('/accounting/reports/general-ledger', { query }),
+
+  getProfitAndLoss: (query: { startDate?: string; endDate?: string; branchId?: string } = {}) =>
+    apiRequest<DoubleEntryPnlResponse>('/accounting/reports/profit-and-loss', { query }),
+
+  getBalanceSheet: (query: { asOfDate?: string; branchId?: string } = {}) =>
+    apiRequest<BalanceSheetResponse>('/accounting/reports/balance-sheet', { query }),
+
+  getCashFlowSummary: (query: { startDate?: string; endDate?: string; branchId?: string } = {}) =>
+    apiRequest<CashFlowSummaryResponse>('/accounting/reports/cash-flow', { query }),
+
+  listBankStatements: (moneyAccountId?: string) =>
+    apiRequest<BankStatementRecord[]>('/accounting/bank-statements', {
+      query: moneyAccountId ? { moneyAccountId } : {},
+    }),
+
+  getBankStatementDetail: (id: string) =>
+    apiRequest<BankStatementDetailResponse>(`/accounting/bank-statements/${id}`),
+
+  importBankStatement: (data: {
+    moneyAccountId: string;
+    statementName: string;
+    fileName: string;
+    openingBalancePaisa: number;
+    csvContent: string;
+  }) =>
+    apiRequest<{ statement: BankStatementRecord; reconciliation: BankReconciliationRecord }>(
+      '/accounting/bank-statements/import',
+      { method: 'POST', body: data },
+    ),
+
+  autoMatchBankStatement: (id: string) =>
+    apiRequest<BankStatementDetailResponse>(`/accounting/bank-statements/${id}/auto-match`, {
+      method: 'POST',
+    }),
+
+  matchBankStatementLine: (
+    statementId: string,
+    lineId: string,
+    data: { action: 'MATCH' | 'EXCLUDE'; accountTransactionId?: string; notes?: string },
+  ) =>
+    apiRequest<BankStatementLineRecord>(
+      `/accounting/bank-statements/${statementId}/lines/${lineId}/match`,
+      { method: 'POST', body: data },
+    ),
+
+  unmatchBankStatementLine: (statementId: string, lineId: string) =>
+    apiRequest<BankStatementLineRecord>(
+      `/accounting/bank-statements/${statementId}/lines/${lineId}/unmatch`,
+      { method: 'POST' },
+    ),
+
+  recordBankAdjustment: (
+    statementId: string,
+    lineId: string,
+    data: { chartAccountId: string; description: string; entryDate?: string },
+  ) =>
+    apiRequest<{ line: BankStatementLineRecord }>(
+      `/accounting/bank-statements/${statementId}/lines/${lineId}/record-adjustment`,
+      { method: 'POST', body: data },
+    ),
+
+  completeBankReconciliation: (statementId: string, notes?: string) =>
+    apiRequest<BankReconciliationRecord>(
+      `/accounting/bank-statements/${statementId}/reconcile`,
+      { method: 'POST', body: { notes } },
+    ),
 };

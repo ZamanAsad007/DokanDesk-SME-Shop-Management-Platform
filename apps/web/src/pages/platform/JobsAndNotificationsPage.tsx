@@ -236,6 +236,7 @@ export function JobsAndNotificationsPage() {
                       <TableHead>Customers</TableHead>
                       <TableHead>Suppliers</TableHead>
                       <TableHead>Accounts</TableHead>
+                      <TableHead>Journal</TableHead>
                       <TableHead>Triggered By</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -268,6 +269,9 @@ export function JobsAndNotificationsPage() {
                           </TableCell>
                           <TableCell className="tabular-nums text-xs">
                             {run.accountsChecked} checked / {run.accountDiscrepancies} drift
+                          </TableCell>
+                          <TableCell className="tabular-nums text-xs">
+                            {run.journalChecked ?? 0} checked / {run.journalDiscrepancies ?? 0} drift
                           </TableCell>
                           <TableCell className="font-mono text-xs text-muted-foreground">
                             {run.triggeredBy}

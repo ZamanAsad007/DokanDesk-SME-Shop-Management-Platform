@@ -171,6 +171,34 @@ export class ReportsService {
         formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
         filters: ['branchId'],
       },
+      {
+        type: ReportType.TRIAL_BALANCE,
+        name: 'Trial Balance',
+        category: 'Financial',
+        formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
+        filters: ['branchId', 'startDate', 'endDate'],
+      },
+      {
+        type: ReportType.GENERAL_LEDGER,
+        name: 'General Ledger',
+        category: 'Financial',
+        formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
+        filters: ['accountId', 'branchId', 'startDate', 'endDate'],
+      },
+      {
+        type: ReportType.BALANCE_SHEET,
+        name: 'Balance Sheet',
+        category: 'Financial',
+        formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
+        filters: ['branchId', 'endDate'],
+      },
+      {
+        type: ReportType.CASH_FLOW_SUMMARY,
+        name: 'Cash Flow Summary',
+        category: 'Financial',
+        formats: [ReportExportFormat.CSV, ReportExportFormat.PDF],
+        filters: ['branchId', 'startDate', 'endDate'],
+      },
     ];
   }
 

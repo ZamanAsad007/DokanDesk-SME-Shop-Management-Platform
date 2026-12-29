@@ -22,6 +22,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
+import { AccountingService } from '../accounting/accounting.service.js';
 import { PayslipPdfService } from './services/payslip-pdf.service.js';
 import {
   ApiErrorCode,
@@ -95,6 +96,7 @@ export class HrService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AccountsService) private readonly accountsService: AccountsService,
     @Inject(PayslipPdfService) private readonly payslipPdfService: PayslipPdfService,
+    @Inject(AccountingService) private readonly accountingService: AccountingService,
   ) {}
 
   private sanitizeEmployee<T extends { pin_hash?: string | null }>(emp: T) {
@@ -859,6 +861,20 @@ export class HrService {
           userId,
           disallowNegative: false,
         });
+
+        if (advance.money_account) {
+          await this.accountingService.autoPostSalaryAdvanceInternal(tx, {
+            tenantId,
+            branchId: advance.branch_id,
+            advanceId: advance.id,
+            advanceNumber,
+            employeeName: employee.name,
+            moneyAccountType: advance.money_account.type,
+            issuedAt,
+            amountPaisa: dto.amountPaisa,
+            userId,
+          });
+        }
       }
 
       return advance;
@@ -1593,6 +1609,26 @@ export class HrService {
           ...(dto.notes ? { notes: dto.notes } : {}),
         },
         include: PAYROLL_RUN_INCLUDE,
+      });
+
+      const advanceRecoveryPaisa = Number(run.total_advance_recovery_paisa);
+      const otherDeductionsPaisa = Math.max(
+        0,
+        Number(run.total_deductions_paisa) - advanceRecoveryPaisa,
+      );
+      await this.accountingService.autoPostPayrollPaidInternal(tx, {
+        tenantId,
+        branchId: run.branch_id ?? account.branch_id ?? null,
+        payrollRunId: run.id,
+        runNumber: run.run_number,
+        year: run.year,
+        month: run.month,
+        paidAt,
+        moneyAccountType: account.type,
+        netPayPaisa: totalNetPaisa,
+        advanceRecoveryPaisa,
+        otherDeductionsPaisa,
+        userId,
       });
 
       await tx.auditLog.create({

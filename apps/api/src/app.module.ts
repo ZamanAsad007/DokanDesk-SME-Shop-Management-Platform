@@ -15,6 +15,7 @@ import { PurchasingModule } from './purchasing/purchasing.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { SalesModule } from './sales/sales.module.js';
 import { AccountsModule } from './accounts/accounts.module.js';
+import { AccountingModule } from './accounting/accounting.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
@@ -53,6 +54,7 @@ import {
     CustomersModule,
     SalesModule,
     AccountsModule,
+    AccountingModule,
     ReportsModule,
     NotificationsModule,
     JobsModule,
