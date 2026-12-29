@@ -20,3 +20,4 @@ export * from './promotions/promotions.js';
 export * from './warranty/warranty.js';
 export * from './production/production.js';
 export * from './hr/hr.js';
+export * from './accounting/accounting.js';

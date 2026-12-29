@@ -91,6 +91,10 @@ export const Permission = {
   HR_VIEW: 'hr.view',
   HR_ATTENDANCE: 'hr.attendance',
   HR_PAYROLL: 'hr.payroll',
+
+  // Full Double-Entry Accounting (Phase 28)
+  ACCOUNTING_JOURNAL: 'accounting.journal',
+  ACCOUNTING_CLOSE_PERIOD: 'accounting.close_period',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -142,6 +146,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.HR_VIEW,
     Permission.HR_ATTENDANCE,
     Permission.HR_PAYROLL,
+    Permission.ACCOUNTING_JOURNAL,
   ],
 
   [Role.CASHIER]: [
@@ -175,6 +180,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.PRODUCTION_VIEW,
     Permission.HR_VIEW,
     Permission.HR_PAYROLL,
+    Permission.ACCOUNTING_JOURNAL,
+    Permission.ACCOUNTING_CLOSE_PERIOD,
   ],
 
   [Role.STOREKEEPER]: [

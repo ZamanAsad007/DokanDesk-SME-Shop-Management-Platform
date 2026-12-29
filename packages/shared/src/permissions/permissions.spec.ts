@@ -80,6 +80,16 @@ describe('RBAC Permissions Matrix', () => {
     expect(hasPermission(Role.CASHIER, Permission.HR_VIEW)).toBe(false);
   });
 
+  it('Owner and Accountant can close accounting periods while Manager can manage journals only', () => {
+    expect(hasPermission(Role.OWNER, Permission.ACCOUNTING_JOURNAL)).toBe(true);
+    expect(hasPermission(Role.OWNER, Permission.ACCOUNTING_CLOSE_PERIOD)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.ACCOUNTING_JOURNAL)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.ACCOUNTING_CLOSE_PERIOD)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.ACCOUNTING_JOURNAL)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.ACCOUNTING_CLOSE_PERIOD)).toBe(false);
+    expect(hasPermission(Role.CASHIER, Permission.ACCOUNTING_JOURNAL)).toBe(false);
+  });
+
   it('getRolePermissions returns an immutable list of permissions', () => {
     const cashierPerms = getRolePermissions(Role.CASHIER);
     expect(cashierPerms).toContain(Permission.SALES_CREATE);

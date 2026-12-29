@@ -154,6 +154,14 @@ model Tenant {
   commission_rules      CommissionRule[]
   payroll_runs          PayrollRun[]
   payslips              Payslip[]
+  chart_of_accounts     ChartOfAccount[]
+  journal_counters      JournalCounter[]
+  accounting_periods    AccountingPeriod[]
+  journal_entries       JournalEntry[]
+  journal_lines         JournalLine[]
+  bank_statements       BankStatement[]
+  bank_statement_lines  BankStatementLine[]
+  bank_reconciliations  BankReconciliation[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -382,6 +390,8 @@ model Branch {
   attendance_records AttendanceRecord[]
   salary_advances   SalaryAdvance[]
   payroll_runs      PayrollRun[]
+  journal_entries   JournalEntry[]
+  journal_lines     JournalLine[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -1273,6 +1283,8 @@ model MoneyAccount {
   expenses              Expense[]
   salary_advances       SalaryAdvance[]
   payroll_runs          PayrollRun[]
+  bank_statements       BankStatement[]
+  bank_reconciliations  BankReconciliation[]
 
   @@unique([tenant_id, name])
   @@index([tenant_id])
@@ -1462,6 +1474,8 @@ model ReconciliationRun {
   supplier_discrepancies Int                  @default(0)
   accounts_checked       Int                  @default(0)
   account_discrepancies  Int                  @default(0)
+  journal_checked        Int                  @default(0)
+  journal_discrepancies  Int                  @default(0)
   details                Json?
   triggered_by           String               @default("SCHEDULED") @db.VarChar(64)
   started_at             DateTime             @default(now()) @db.Timestamptz
@@ -2523,4 +2537,270 @@ model Payslip {
   @@unique([payroll_run_id, employee_id])
   @@index([tenant_id, employee_id, year, month])
   @@map("payslips")
+}
+
+// ================= FULL DOUBLE-ENTRY ACCOUNTING (PHASE 28) =================
+
+enum ChartAccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  PENDING_APPROVAL
+  POSTED
+  REJECTED
+  REVERSED
+}
+
+enum JournalEntrySource {
+  MANUAL
+  SALE
+  SALE_RETURN
+  SALE_VOID
+  PURCHASE
+  PURCHASE_RETURN
+  CUSTOMER_PAYMENT
+  SUPPLIER_PAYMENT
+  EXPENSE
+  EXPENSE_VOID
+  PAYROLL
+  SALARY_ADVANCE
+  MONEY_TRANSFER
+  ACCOUNT_TRANSACTION
+  PERIOD_CLOSE
+  BANK_RECONCILIATION
+  REVERSAL
+}
+
+enum AccountingPeriodStatus {
+  OPEN
+  CLOSED
+}
+
+enum BankStatementStatus {
+  IMPORTED
+  RECONCILING
+  RECONCILED
+}
+
+enum BankStatementLineStatus {
+  UNMATCHED
+  MATCHED
+  EXCLUDED
+}
+
+enum BankReconciliationStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+model ChartOfAccount {
+  id             String           @id @default(uuid()) @db.Uuid
+  tenant_id      String           @db.Uuid
+  tenant         Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  code           String           @db.VarChar(32)
+  name           String           @db.VarChar(128)
+  type           ChartAccountType
+  normal_balance NormalBalance
+  parent_id      String?          @db.Uuid
+  parent         ChartOfAccount?  @relation("ChartOfAccountHierarchy", fields: [parent_id], references: [id], onDelete: SetNull)
+  children       ChartOfAccount[] @relation("ChartOfAccountHierarchy")
+  system_key     String?          @db.VarChar(64)
+  description    String?          @db.Text
+  is_system      Boolean          @default(false)
+  is_active      Boolean          @default(true)
+  created_by     String?          @db.Uuid
+  created_at     DateTime         @default(now()) @db.Timestamptz
+  updated_at     DateTime         @updatedAt @db.Timestamptz
+
+  journal_lines   JournalLine[]
+  bank_statements BankStatement[]
+
+  @@unique([tenant_id, code])
+  @@unique([tenant_id, system_key])
+  @@index([tenant_id, type, is_active])
+  @@map("chart_of_accounts")
+}
+
+model JournalCounter {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenant_id  String   @unique @db.Uuid
+  tenant     Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  last_seq   Int      @default(0)
+  updated_at DateTime @updatedAt @db.Timestamptz
+
+  @@map("journal_counters")
+}
+
+model AccountingPeriod {
+  id               String                 @id @default(uuid()) @db.Uuid
+  tenant_id        String                 @db.Uuid
+  tenant           Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  year             Int
+  month            Int
+  name             String                 @db.VarChar(64)
+  start_date       DateTime               @db.Timestamptz
+  end_date         DateTime               @db.Timestamptz
+  status           AccountingPeriodStatus @default(OPEN)
+  closed_by        String?                @db.Uuid
+  closed_at        DateTime?              @db.Timestamptz
+  closing_entry_id String?                @db.Uuid
+  notes            String?                @db.Text
+  created_at       DateTime               @default(now()) @db.Timestamptz
+  updated_at       DateTime               @updatedAt @db.Timestamptz
+
+  journal_entries JournalEntry[]
+
+  @@unique([tenant_id, year, month])
+  @@index([tenant_id, status])
+  @@map("accounting_periods")
+}
+
+model JournalEntry {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenant_id          String             @db.Uuid
+  tenant             Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id          String?            @db.Uuid
+  branch             Branch?            @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  period_id          String?            @db.Uuid
+  period             AccountingPeriod?  @relation(fields: [period_id], references: [id], onDelete: SetNull)
+  entry_number       String             @db.VarChar(64)
+  entry_date         DateTime           @db.Timestamptz
+  source             JournalEntrySource @default(MANUAL)
+  status             JournalEntryStatus @default(POSTED)
+  reference_type     String?            @db.VarChar(64)
+  reference_id       String?            @db.VarChar(128)
+  description        String             @db.VarChar(500)
+  total_debit_paisa  BigInt
+  total_credit_paisa BigInt
+  reversed_entry_id  String?            @db.Uuid
+  is_compensating    Boolean            @default(false)
+  approved_by        String?            @db.Uuid
+  approved_at        DateTime?          @db.Timestamptz
+  rejected_by        String?            @db.Uuid
+  rejected_at        DateTime?          @db.Timestamptz
+  rejection_reason   String?            @db.VarChar(255)
+  posted_at          DateTime?          @db.Timestamptz
+  created_by         String?            @db.Uuid
+  created_at         DateTime           @default(now()) @db.Timestamptz
+  updated_at         DateTime           @updatedAt @db.Timestamptz
+
+  lines JournalLine[]
+
+  @@unique([tenant_id, entry_number])
+  @@index([tenant_id, entry_date])
+  @@index([tenant_id, status, entry_date])
+  @@index([tenant_id, source, reference_id])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id               String         @id @default(uuid()) @db.Uuid
+  tenant_id        String         @db.Uuid
+  tenant           Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  journal_entry_id String         @db.Uuid
+  journal_entry    JournalEntry   @relation(fields: [journal_entry_id], references: [id], onDelete: Cascade)
+  account_id       String         @db.Uuid
+  account          ChartOfAccount @relation(fields: [account_id], references: [id], onDelete: Restrict)
+  branch_id        String?        @db.Uuid
+  branch           Branch?        @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  debit_paisa      BigInt         @default(0)
+  credit_paisa     BigInt         @default(0)
+  description      String?        @db.VarChar(255)
+  line_order       Int            @default(0)
+  created_at       DateTime       @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, account_id])
+  @@index([tenant_id, journal_entry_id])
+  @@map("journal_lines")
+}
+
+model BankStatement {
+  id                    String              @id @default(uuid()) @db.Uuid
+  tenant_id             String              @db.Uuid
+  tenant                Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  money_account_id      String              @db.Uuid
+  money_account         MoneyAccount        @relation(fields: [money_account_id], references: [id], onDelete: Restrict)
+  chart_account_id      String?             @db.Uuid
+  chart_account         ChartOfAccount?     @relation(fields: [chart_account_id], references: [id], onDelete: SetNull)
+  statement_name        String              @db.VarChar(191)
+  file_name             String              @db.VarChar(255)
+  period_start          DateTime            @db.Timestamptz
+  period_end            DateTime            @db.Timestamptz
+  opening_balance_paisa BigInt
+  closing_balance_paisa BigInt
+  total_lines           Int                 @default(0)
+  matched_lines         Int                 @default(0)
+  status                BankStatementStatus @default(IMPORTED)
+  imported_by           String?             @db.Uuid
+  created_at            DateTime            @default(now()) @db.Timestamptz
+  updated_at            DateTime            @updatedAt @db.Timestamptz
+
+  lines           BankStatementLine[]
+  reconciliations BankReconciliation[]
+
+  @@index([tenant_id, money_account_id, created_at])
+  @@map("bank_statements")
+}
+
+model BankStatementLine {
+  id                       String                  @id @default(uuid()) @db.Uuid
+  tenant_id                String                  @db.Uuid
+  tenant                   Tenant                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  statement_id             String                  @db.Uuid
+  statement                BankStatement           @relation(fields: [statement_id], references: [id], onDelete: Cascade)
+  line_number              Int
+  tx_date                  DateTime                @db.Timestamptz
+  description              String                  @db.VarChar(500)
+  reference                String?                 @db.VarChar(128)
+  debit_paisa              BigInt                  @default(0)
+  credit_paisa             BigInt                  @default(0)
+  balance_paisa            BigInt?
+  status                   BankStatementLineStatus @default(UNMATCHED)
+  matched_account_tx_id    String?                 @db.Uuid
+  matched_journal_entry_id String?                 @db.Uuid
+  notes                    String?                 @db.VarChar(255)
+  created_at               DateTime                @default(now()) @db.Timestamptz
+  updated_at               DateTime                @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, statement_id, line_number])
+  @@index([tenant_id, matched_account_tx_id])
+  @@map("bank_statement_lines")
+}
+
+model BankReconciliation {
+  id                             String                   @id @default(uuid()) @db.Uuid
+  tenant_id                      String                   @db.Uuid
+  tenant                         Tenant                   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  money_account_id               String                   @db.Uuid
+  money_account                  MoneyAccount             @relation(fields: [money_account_id], references: [id], onDelete: Restrict)
+  statement_id                   String                   @db.Uuid
+  statement                      BankStatement            @relation(fields: [statement_id], references: [id], onDelete: Cascade)
+  reconciliation_date            DateTime                 @db.Timestamptz
+  statement_ending_balance_paisa BigInt
+  book_balance_paisa             BigInt
+  matched_count                  Int                      @default(0)
+  unmatched_statement_count      Int                      @default(0)
+  unmatched_book_count           Int                      @default(0)
+  difference_paisa               BigInt
+  status                         BankReconciliationStatus @default(IN_PROGRESS)
+  notes                          String?                  @db.Text
+  completed_by                   String?                  @db.Uuid
+  completed_at                   DateTime?                @db.Timestamptz
+  created_by                     String?                  @db.Uuid
+  created_at                     DateTime                 @default(now()) @db.Timestamptz
+  updated_at                     DateTime                 @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, money_account_id, reconciliation_date])
+  @@map("bank_reconciliations")
 }
