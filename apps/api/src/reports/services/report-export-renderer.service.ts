@@ -592,6 +592,99 @@ export class ReportExportRendererService {
           ]),
         };
       }
+
+      case ReportType.TRIAL_BALANCE: {
+        const rows: any[] = data.rows ?? [];
+        return {
+          title: 'Trial Balance',
+          subtitle: `Generated: ${nowStr} UTC`,
+          summaryPairs: [
+            ['Total Debits', money(data.totalDebitsPaisa ?? 0)],
+            ['Total Credits', money(data.totalCreditsPaisa ?? 0)],
+            ['Balanced', data.isBalanced ? 'YES' : 'NO'],
+          ],
+          headers: [
+            'Code',
+            'Account',
+            'Type',
+            'Debits (Paisa)',
+            'Credits (Paisa)',
+            'Closing Debit (Paisa)',
+            'Closing Credit (Paisa)',
+          ],
+          rows: rows.map((r) => [
+            r.code,
+            r.name,
+            r.type,
+            r.debitPaisa ?? 0,
+            r.creditPaisa ?? 0,
+            r.closingDebitPaisa ?? 0,
+            r.closingCreditPaisa ?? 0,
+          ]),
+        };
+      }
+
+      case ReportType.GENERAL_LEDGER: {
+        const entries: any[] = data.entries ?? [];
+        return {
+          title: data.account
+            ? `General Ledger — ${data.account.code} ${data.account.name}`
+            : 'General Ledger',
+          subtitle: `Generated: ${nowStr} UTC`,
+          summaryPairs: data.account
+            ? [
+                ['Opening Balance', money(data.openingBalancePaisa ?? 0)],
+                ['Closing Balance', money(data.closingBalancePaisa ?? 0)],
+              ]
+            : [['Entries', String(entries.length)]],
+          headers: ['Date', 'Entry #', 'Source', 'Description', 'Debit (Paisa)', 'Credit (Paisa)'],
+          rows: entries.map((e) => [
+            e.entryDate instanceof Date ? e.entryDate.toISOString() : String(e.entryDate),
+            e.entryNumber,
+            e.source,
+            e.description,
+            e.debitPaisa ?? 0,
+            e.creditPaisa ?? 0,
+          ]),
+        };
+      }
+
+      case ReportType.BALANCE_SHEET: {
+        const rows = [
+          ...(data.assets ?? []).map((a: any) => ['ASSET', a.code, a.name, a.balancePaisa]),
+          ...(data.liabilities ?? []).map((l: any) => ['LIABILITY', l.code, l.name, l.balancePaisa]),
+          ...(data.equity ?? []).map((e: any) => ['EQUITY', e.code, e.name, e.balancePaisa]),
+          ['EQUITY', 'NET-INC', 'Current Net Income', data.currentNetIncomePaisa ?? 0],
+        ];
+        return {
+          title: 'Balance Sheet',
+          subtitle: `As of ${data.asOfDate ?? nowStr}`,
+          summaryPairs: [
+            ['Total Assets', money(data.totalAssetsPaisa ?? 0)],
+            ['Total Liabilities', money(data.totalLiabilitiesPaisa ?? 0)],
+            ['Total Equity', money(data.totalEquityPaisa ?? 0)],
+            ['Balanced', data.isBalanced ? 'YES' : 'NO'],
+          ],
+          headers: ['Section', 'Code', 'Account', 'Balance (Paisa)'],
+          rows,
+        };
+      }
+
+      case ReportType.CASH_FLOW_SUMMARY: {
+        const items: any[] = data.breakdownBySource ?? [];
+        return {
+          title: 'Cash Flow Summary',
+          subtitle: `Generated: ${nowStr} UTC`,
+          summaryPairs: [
+            ['Opening Cash', money(data.openingCashPaisa ?? 0)],
+            ['Inflows', money(data.totalInflowsPaisa ?? 0)],
+            ['Outflows', money(data.totalOutflowsPaisa ?? 0)],
+            ['Closing Cash', money(data.closingCashPaisa ?? 0)],
+          ],
+          headers: ['Source', 'Inflows (Paisa)', 'Outflows (Paisa)', 'Net Cash Flow (Paisa)'],
+          rows: items.map((i) => [i.source, i.inflowPaisa, i.outflowPaisa, i.netPaisa]),
+        };
+      }
     }
   }
 

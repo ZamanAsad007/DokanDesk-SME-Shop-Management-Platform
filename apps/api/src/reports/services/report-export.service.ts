@@ -17,6 +17,7 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { AppLoggerService } from '../../common/logger/logger.service.js';
 import { ReportsService } from '../reports.service.js';
 import { AccountsService } from '../../accounts/accounts.service.js';
+import { AccountingReportsService } from '../../accounting/services/accounting-reports.service.js';
 import { ReportExportRendererService } from './report-export-renderer.service.js';
 import type { AuthTokenPayload } from '../../auth/services/token.service.js';
 import {
@@ -57,6 +58,8 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ReportsService) private readonly reportsService: ReportsService,
     @Inject(AccountsService) private readonly accountsService: AccountsService,
+    @Inject(AccountingReportsService)
+    private readonly accountingReportsService: AccountingReportsService,
     @Inject(ReportExportRendererService)
     private readonly renderer: ReportExportRendererService,
     @Inject(AppLoggerService) private readonly logger: AppLoggerService,
@@ -371,6 +374,33 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
         return this.reportsService.getPayrollSummary(tenantId, {
           branchId,
         });
+      case ReportType.TRIAL_BALANCE:
+        return this.accountingReportsService.getTrialBalance(tenantId, {
+          branchId,
+          startDate,
+          asOfDate: endDate,
+          includeZero: false,
+        });
+      case ReportType.GENERAL_LEDGER:
+        return this.accountingReportsService.getGeneralLedger(tenantId, {
+          accountId: rawFilters.accountId,
+          branchId,
+          startDate,
+          endDate,
+          page: 1,
+          limit: 100,
+        });
+      case ReportType.BALANCE_SHEET:
+        return this.accountingReportsService.getBalanceSheet(tenantId, {
+          branchId,
+          asOfDate: endDate,
+        });
+      case ReportType.CASH_FLOW_SUMMARY:
+        return this.accountingReportsService.getCashFlowSummary(tenantId, {
+          branchId,
+          startDate,
+          endDate,
+        });
       default:
         throw new BadRequestException({
           code: ApiErrorCode.BAD_REQUEST,
@@ -429,6 +459,30 @@ export class ReportExportService implements OnModuleInit, OnModuleDestroy {
         Permission.REPORTS_FINANCIAL,
         Permission.HR_VIEW,
         Permission.HR_PAYROLL,
+      ],
+      [ReportType.TRIAL_BALANCE]: [
+        Permission.REPORTS_ALL,
+        Permission.REPORTS_FINANCIAL,
+        Permission.ACCOUNTS_VIEW,
+        Permission.ACCOUNTING_JOURNAL,
+      ],
+      [ReportType.GENERAL_LEDGER]: [
+        Permission.REPORTS_ALL,
+        Permission.REPORTS_FINANCIAL,
+        Permission.ACCOUNTS_VIEW,
+        Permission.ACCOUNTING_JOURNAL,
+      ],
+      [ReportType.BALANCE_SHEET]: [
+        Permission.REPORTS_ALL,
+        Permission.REPORTS_FINANCIAL,
+        Permission.ACCOUNTS_VIEW,
+        Permission.ACCOUNTING_JOURNAL,
+      ],
+      [ReportType.CASH_FLOW_SUMMARY]: [
+        Permission.REPORTS_ALL,
+        Permission.REPORTS_FINANCIAL,
+        Permission.ACCOUNTS_VIEW,
+        Permission.ACCOUNTING_JOURNAL,
       ],
     };
 

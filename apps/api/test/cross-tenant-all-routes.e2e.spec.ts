@@ -61,6 +61,9 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     employeeId: '',
     payrollRunId: '',
     payslipId: '',
+    chartAccountId: '',
+    journalEntryId: '',
+    bankStatementId: '',
   };
 
   beforeAll(async () => {
@@ -458,6 +461,41 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     expect(runRes.status).toBe(201);
     alphaIds.payrollRunId = runRes.body.data.id;
     alphaIds.payslipId = runRes.body.data.payslips[0].id;
+
+    // Seed Double-Entry Accounting resources for Alpha
+    const coaRes = await request(server)
+      .get('/api/v1/accounting/chart-of-accounts')
+      .set(harness.alpha.authHeaders);
+    expect(coaRes.status).toBe(200);
+    const cashCoa = coaRes.body.data.find((c: any) => c.code === '1010');
+    const expCoa = coaRes.body.data.find((c: any) => c.code === '5100');
+    alphaIds.chartAccountId = cashCoa.id;
+
+    const jeRes = await request(server)
+      .post('/api/v1/accounting/journal-entries')
+      .set(harness.alpha.authHeaders)
+      .send({
+        description: 'Alpha Secret Journal',
+        lines: [
+          { accountId: expCoa.id, debitPaisa: 500, creditPaisa: 0 },
+          { accountId: cashCoa.id, debitPaisa: 0, creditPaisa: 500 },
+        ],
+      });
+    expect(jeRes.status).toBe(201);
+    alphaIds.journalEntryId = jeRes.body.data.id;
+
+    const stmtRes = await request(server)
+      .post('/api/v1/accounting/bank-statements/import')
+      .set(harness.alpha.authHeaders)
+      .send({
+        moneyAccountId: alphaIds.bankAccountId,
+        statementName: 'Alpha Secret Statement',
+        fileName: 'alpha.csv',
+        openingBalancePaisa: 0,
+        csvContent: 'Date,Description,Debit,Credit\n2026-12-01,Deposit,0,100.00',
+      });
+    expect(stmtRes.status).toBe(201);
+    alphaIds.bankStatementId = stmtRes.body.data.statement.id;
   });
 
   afterAll(async () => {
@@ -591,6 +629,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/hr/payroll-runs/${alphaIds.payrollRunId}`,
       `/api/v1/hr/payslips/${alphaIds.payslipId}`,
       `/api/v1/hr/payslips/${alphaIds.payslipId}/pdf`,
+      `/api/v1/accounting/journal-entries/${alphaIds.journalEntryId}`,
+      `/api/v1/accounting/bank-statements/${alphaIds.bankStatementId}`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
@@ -638,6 +678,15 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/accounts/cash-book',
       '/api/v1/accounts/day-book',
       '/api/v1/accounts/pnl',
+      '/api/v1/accounting/chart-of-accounts',
+      '/api/v1/accounting/journal-entries',
+      '/api/v1/accounting/periods',
+      '/api/v1/accounting/reports/trial-balance',
+      '/api/v1/accounting/reports/general-ledger',
+      '/api/v1/accounting/reports/profit-and-loss',
+      '/api/v1/accounting/reports/balance-sheet',
+      '/api/v1/accounting/reports/cash-flow',
+      '/api/v1/accounting/bank-statements',
       '/api/v1/platform/audit-logs',
       '/api/v1/jobs/reconciliations',
       '/api/v1/notifications/logs',
