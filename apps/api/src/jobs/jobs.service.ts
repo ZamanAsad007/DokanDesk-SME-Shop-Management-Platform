@@ -506,7 +506,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   async reconcileTenant(tenantId: string, triggeredBy = 'SCHEDULED') {
     const startedAt = new Date();
 
-    const [stockRows, customerRows, supplierRows, accountRows] = await Promise.all([
+    const [stockRows, customerRows, supplierRows, accountRows, journalIntegrityRows, operationalTotals, journalTotals] =
+      await Promise.all([
       this.prisma.$queryRaw<
         Array<{
           branch_id: string;
@@ -589,6 +590,90 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         WHERE ma.tenant_id = ${tenantId}::uuid
         GROUP BY ma.id, ma.name, ma.current_balance_paisa
       `,
+      this.prisma.$queryRaw<
+        Array<{
+          entry_id: string;
+          entry_number: string;
+          line_debit: bigint;
+          line_credit: bigint;
+        }>
+      >`
+        SELECT
+          je.id AS entry_id,
+          je.entry_number,
+          COALESCE(SUM(jl.debit_paisa), 0)::bigint AS line_debit,
+          COALESCE(SUM(jl.credit_paisa), 0)::bigint AS line_credit
+        FROM journal_entries je
+        LEFT JOIN journal_lines jl ON jl.journal_entry_id = je.id AND jl.tenant_id = je.tenant_id
+        WHERE je.tenant_id = ${tenantId}::uuid
+          AND je.status IN ('POSTED', 'REVERSED')
+        GROUP BY je.id, je.entry_number
+      `,
+      this.prisma.$queryRaw<
+        Array<{
+          sales_net_paisa: bigint;
+          sale_returns_paisa: bigint;
+          purchases_paisa: bigint;
+          expenses_paisa: bigint;
+          payroll_paid_paisa: bigint;
+        }>
+      >`
+        SELECT
+          (SELECT COALESCE(SUM(s.subtotal_paisa - s.discount_paisa), 0)
+           FROM sales s WHERE s.tenant_id = ${tenantId}::uuid AND s.status <> 'VOIDED')::bigint AS sales_net_paisa,
+          (SELECT COALESCE(SUM(sri.total_paisa - sri.vat_paisa), 0)
+           FROM sale_return_items sri
+           INNER JOIN sale_returns sr ON sr.id = sri.sale_return_id
+           INNER JOIN sales s ON s.id = sr.sale_id
+           WHERE sri.tenant_id = ${tenantId}::uuid AND s.status <> 'VOIDED')::bigint AS sale_returns_paisa,
+          (SELECT COALESCE(SUM(pi.total_paisa), 0)
+           FROM purchase_invoices pi WHERE pi.tenant_id = ${tenantId}::uuid AND pi.status = 'RECEIVED')::bigint AS purchases_paisa,
+          (SELECT COALESCE(SUM(e.amount_paisa), 0)
+           FROM expenses e WHERE e.tenant_id = ${tenantId}::uuid AND e.status = 'POSTED' AND e.expense_number NOT LIKE 'EXP-PAY-%')::bigint AS expenses_paisa,
+          (SELECT COALESCE(SUM(pr.total_net_paisa), 0)
+           FROM payroll_runs pr WHERE pr.tenant_id = ${tenantId}::uuid AND pr.status = 'PAID')::bigint AS payroll_paid_paisa
+      `,
+      this.prisma.$queryRaw<
+        Array<{
+          sales_journal_paisa: bigint;
+          sale_returns_journal_paisa: bigint;
+          purchases_journal_paisa: bigint;
+          expenses_journal_paisa: bigint;
+          payroll_journal_paisa: bigint;
+        }>
+      >`
+        SELECT
+          (SELECT COALESCE(SUM(jl.credit_paisa - jl.debit_paisa), 0)
+           FROM journal_lines jl
+           INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+           INNER JOIN chart_of_accounts coa ON coa.id = jl.account_id
+           WHERE je.tenant_id = ${tenantId}::uuid AND je.status IN ('POSTED', 'REVERSED')
+             AND je.source IN ('SALE', 'SALE_VOID') AND coa.system_key = 'SALES_REVENUE')::bigint AS sales_journal_paisa,
+          (SELECT COALESCE(SUM(jl.debit_paisa - jl.credit_paisa), 0)
+           FROM journal_lines jl
+           INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+           INNER JOIN chart_of_accounts coa ON coa.id = jl.account_id
+           WHERE je.tenant_id = ${tenantId}::uuid AND je.status IN ('POSTED', 'REVERSED')
+             AND je.source = 'SALE_RETURN' AND coa.system_key = 'SALES_RETURNS')::bigint AS sale_returns_journal_paisa,
+          (SELECT COALESCE(SUM(jl.credit_paisa - jl.debit_paisa), 0)
+           FROM journal_lines jl
+           INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+           INNER JOIN chart_of_accounts coa ON coa.id = jl.account_id
+           WHERE je.tenant_id = ${tenantId}::uuid AND je.status IN ('POSTED', 'REVERSED')
+             AND je.source = 'PURCHASE' AND coa.system_key = 'ACCOUNTS_PAYABLE')::bigint AS purchases_journal_paisa,
+          (SELECT COALESCE(SUM(jl.debit_paisa - jl.credit_paisa), 0)
+           FROM journal_lines jl
+           INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+           INNER JOIN chart_of_accounts coa ON coa.id = jl.account_id
+           WHERE je.tenant_id = ${tenantId}::uuid AND je.status IN ('POSTED', 'REVERSED')
+             AND je.source IN ('EXPENSE', 'EXPENSE_VOID') AND coa.system_key = 'OPERATING_EXPENSE')::bigint AS expenses_journal_paisa,
+          (SELECT COALESCE(SUM(jl.credit_paisa - jl.debit_paisa), 0)
+           FROM journal_lines jl
+           INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+           INNER JOIN chart_of_accounts coa ON coa.id = jl.account_id
+           WHERE je.tenant_id = ${tenantId}::uuid AND je.status IN ('POSTED', 'REVERSED')
+             AND je.source = 'PAYROLL' AND coa.system_key IN ('CASH', 'BANK', 'MOBILE_MONEY'))::bigint AS payroll_journal_paisa
+      `,
     ]);
 
     const stockDiscrepancies = stockRows
@@ -631,11 +716,52 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         ledgerSumPaisa: Number(r.ledger_sum_paisa),
       }));
 
+    const journalDiscrepancies: Array<{
+      category: string;
+      reference: string;
+      operationalPaisa: number;
+      journalPaisa: number;
+    }> = [];
+
+    for (const je of journalIntegrityRows) {
+      if (BigInt(je.line_debit) !== BigInt(je.line_credit)) {
+        journalDiscrepancies.push({
+          category: 'UNBALANCED_ENTRY',
+          reference: je.entry_number,
+          operationalPaisa: Number(je.line_debit),
+          journalPaisa: Number(je.line_credit),
+        });
+      }
+    }
+
+    const op = operationalTotals[0];
+    const jr = journalTotals[0];
+    if (op && jr) {
+      const checks: Array<[string, bigint, bigint]> = [
+        ['SALES_NET_REVENUE', BigInt(op.sales_net_paisa), BigInt(jr.sales_journal_paisa)],
+        ['SALE_RETURNS', BigInt(op.sale_returns_paisa), BigInt(jr.sale_returns_journal_paisa)],
+        ['PURCHASES', BigInt(op.purchases_paisa), BigInt(jr.purchases_journal_paisa)],
+        ['OPERATING_EXPENSES', BigInt(op.expenses_paisa), BigInt(jr.expenses_journal_paisa)],
+        ['PAYROLL_NET_PAID', BigInt(op.payroll_paid_paisa), BigInt(jr.payroll_journal_paisa)],
+      ];
+      for (const [category, opVal, jrVal] of checks) {
+        if (opVal !== jrVal) {
+          journalDiscrepancies.push({
+            category,
+            reference: category,
+            operationalPaisa: Number(opVal),
+            journalPaisa: Number(jrVal),
+          });
+        }
+      }
+    }
+
     const totalDiscrepancies =
       stockDiscrepancies.length +
       customerDiscrepancies.length +
       supplierDiscrepancies.length +
-      accountDiscrepancies.length;
+      accountDiscrepancies.length +
+      journalDiscrepancies.length;
 
     const status =
       totalDiscrepancies > 0
@@ -654,6 +780,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         supplier_discrepancies: supplierDiscrepancies.length,
         accounts_checked: accountRows.length,
         account_discrepancies: accountDiscrepancies.length,
+        journal_checked: journalIntegrityRows.length + 5,
+        journal_discrepancies: journalDiscrepancies.length,
         triggered_by: triggeredBy,
         started_at: startedAt,
         completed_at: new Date(),
@@ -662,6 +790,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           customerDiscrepancies,
           supplierDiscrepancies,
           accountDiscrepancies,
+          journalDiscrepancies: journalDiscrepancies.slice(0, 25),
         } as Prisma.InputJsonValue,
       },
     });
@@ -678,6 +807,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       supplierDiscrepancies: record.supplier_discrepancies,
       accountsChecked: record.accounts_checked,
       accountDiscrepancies: record.account_discrepancies,
+      journalChecked: record.journal_checked,
+      journalDiscrepancies: record.journal_discrepancies,
       details: record.details,
       triggeredBy: record.triggered_by,
       startedAt: record.started_at,
@@ -712,6 +843,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         supplierDiscrepancies: r.supplier_discrepancies,
         accountsChecked: r.accounts_checked,
         accountDiscrepancies: r.account_discrepancies,
+        journalChecked: r.journal_checked,
+        journalDiscrepancies: r.journal_discrepancies,
         details: r.details,
         triggeredBy: r.triggered_by,
         startedAt: r.started_at,

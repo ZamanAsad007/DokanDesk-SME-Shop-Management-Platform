@@ -25,6 +25,7 @@ import { PrismaService } from '../common/prisma/prisma.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
+import { AccountingService } from '../accounting/accounting.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
@@ -144,6 +145,7 @@ export class B2bService {
     @Optional()
     @Inject(NotificationsService)
     private readonly notificationsService?: NotificationsService,
+    @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
   ) {}
 
   // ================= 1. CUSTOMER GROUPS =================
@@ -2336,6 +2338,27 @@ export class B2bService {
           dueDate,
           notes: `B2B Invoice ${invoiceNumber}${effectiveCreditTermsDays > 0 ? ` (Net ${effectiveCreditTermsDays})` : ''}`,
           userId: user.sub,
+        });
+      }
+
+      if (this.accountingService) {
+        const b2bCogsPaisa = billingSummary.lines.reduce((sum, line) => {
+          const ci = challanItemMap.get(line.deliveryChallanItemId)!;
+          return sum + Math.round(line.quantity * Number(ci.sales_order_item.unit_cost_paisa));
+        }, 0);
+        await this.accountingService.autoPostSaleInternal(tx, {
+          tenantId,
+          branchId: firstChallan.branch_id,
+          saleId: sale.id,
+          invoiceNumber,
+          saleDate: new Date(),
+          totalPaisa: billingSummary.totalPaisa,
+          vatPaisa: billingSummary.vatPaisa,
+          duePaisa: paymentCheck.duePaisa,
+          cogsPaisa: b2bCogsPaisa,
+          payments: payments.map((p) => ({ method: p.method, amountPaisa: p.amountPaisa })),
+          userId: user.sub,
+          isB2b: true,
         });
       }
 

@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
+import { AccountingService } from '../accounting/accounting.service.js';
 import {
   ApiErrorCode,
   checkCustomerCreditLimit,
@@ -58,6 +59,7 @@ export class CustomersService implements OnModuleInit {
     @Inject(CustomerStatementPdfService)
     private readonly statementPdfService: CustomerStatementPdfService,
     @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
+    @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -673,6 +675,19 @@ export class CustomersService implements OnModuleInit {
           referenceId: payment.id,
           notes: `Customer collection ${receiptNumber}`,
           occurredAt: dto.paymentDate ?? new Date(),
+          userId,
+        });
+      }
+
+      if (this.accountingService) {
+        await this.accountingService.autoPostCustomerPaymentInternal(tx, {
+          tenantId,
+          branchId: dto.branchId ?? null,
+          paymentId: payment.id,
+          receiptNumber,
+          paymentMethod: dto.paymentMethod,
+          paymentDate: dto.paymentDate ?? new Date(),
+          amountPaisa: dto.amountPaisa,
           userId,
         });
       }

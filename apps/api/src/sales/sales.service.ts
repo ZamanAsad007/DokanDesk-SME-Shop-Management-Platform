@@ -26,6 +26,7 @@ import { PrismaService } from '../common/prisma/prisma.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
+import { AccountingService } from '../accounting/accounting.service.js';
 import { PromotionsService } from '../promotions/promotions.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
@@ -77,6 +78,7 @@ export class SalesService {
     @Inject(SaleInvoicePdfService) private readonly saleInvoicePdfService: SaleInvoicePdfService,
     @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
     @Optional() @Inject(PromotionsService) private readonly promotionsService?: PromotionsService,
+    @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
   ) {}
 
   // ================= 1. CHECKOUT (TRANSACTIONAL) =================
@@ -475,6 +477,28 @@ export class SalesService {
             dueDate,
             notes: `Credit sale invoice ${invoiceNumber}`,
             userId: user.sub,
+          });
+        }
+
+        // 10b. Auto-post balanced double-entry journal entry for the sale
+        if (this.accountingService) {
+          const saleCogsPaisa = pricedLines.reduce(
+            (sum, l) => sum + Math.round(l.quantity * l.unitCostPaisa),
+            0,
+          );
+          await this.accountingService.autoPostSaleInternal(tx, {
+            tenantId,
+            branchId: branch.id,
+            saleId: sale.id,
+            invoiceNumber,
+            saleDate: saleNow,
+            totalPaisa: totals.totalPaisa,
+            vatPaisa: totals.vatPaisa,
+            duePaisa: paymentCheck.duePaisa,
+            cogsPaisa: saleCogsPaisa,
+            payments: dto.payments.map((p) => ({ method: p.method, amountPaisa: p.amountPaisa })),
+            userId: user.sub,
+            isB2b: false,
           });
         }
 
@@ -976,6 +1000,33 @@ export class SalesService {
         });
       }
 
+      if (this.accountingService) {
+        const resolvedRefundMethod =
+          !dto.refundMethod || dto.refundMethod === 'AUTO'
+            ? SalePaymentMethod.CASH
+            : dto.refundMethod;
+        const vatReturnedPaisa = returnItemsToCreate.reduce((sum, r) => sum + r.vatPaisa, 0);
+        const returnedCogsPaisa = returnItemsToCreate.reduce(
+          (sum, r) => sum + Math.round(r.returnQty * Number(r.saleItem.unit_cost_paisa)),
+          0,
+        );
+        await this.accountingService.autoPostSaleReturnInternal(tx, {
+          tenantId,
+          branchId: sale.branch_id,
+          saleReturnId: saleReturn.id,
+          returnNumber,
+          invoiceNumber: sale.invoice_number,
+          returnDate: new Date(),
+          totalReturnPaisa,
+          vatReturnedPaisa,
+          dueReversedPaisa,
+          cashRefundPaisa,
+          refundMethod: resolvedRefundMethod,
+          returnedCogsPaisa,
+          userId: user.sub,
+        });
+      }
+
       // Check whether all items are now fully returned
       const updatedItems = await tx.saleItem.findMany({
         where: { sale_id: sale.id, tenant_id: tenantId },
@@ -1191,6 +1242,29 @@ export class SalesService {
             });
           }
         }
+      }
+
+      if (this.accountingService) {
+        const voidCogsPaisa = sale.items.reduce(
+          (sum, item) => sum + Math.round(Number(item.quantity) * Number(item.unit_cost_paisa)),
+          0,
+        );
+        await this.accountingService.autoPostSaleVoidInternal(tx, {
+          tenantId,
+          branchId: sale.branch_id,
+          saleId: sale.id,
+          invoiceNumber: sale.invoice_number,
+          voidDate: new Date(),
+          totalPaisa: Number(sale.total_paisa),
+          vatPaisa: Number(sale.vat_paisa),
+          duePaisa: Number(sale.due_paisa),
+          cogsPaisa: voidCogsPaisa,
+          payments: sale.payments.map((p) => ({
+            method: p.method,
+            amountPaisa: Number(p.amount_paisa),
+          })),
+          userId: user.sub,
+        });
       }
 
       const voidedSale = await tx.sale.update({
