@@ -21,6 +21,11 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Expenses');
     expect(labels).toContain('Money Accounts');
     expect(labels).toContain('Cash Book & P&L');
+    expect(labels).toContain('Chart of Accounts');
+    expect(labels).toContain('Journal Entries');
+    expect(labels).toContain('Financial Statements');
+    expect(labels).toContain('Accounting Periods');
+    expect(labels).toContain('Bank Reconciliation');
     expect(labels).toContain('Sales History');
     expect(labels).toContain('Shifts & Register');
     expect(labels).toContain('Warranty Desk');
@@ -55,6 +60,9 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).not.toContain('Expenses');
     expect(labels).not.toContain('Money Accounts');
     expect(labels).not.toContain('Cash Book & P&L');
+    expect(labels).not.toContain('Chart of Accounts');
+    expect(labels).not.toContain('Journal Entries');
+    expect(labels).not.toContain('Bank Reconciliation');
     expect(labels).toContain('Sales History');
     expect(labels).toContain('Shifts & Register');
     expect(labels).toContain('Warranty Desk');
@@ -95,6 +103,11 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Expenses');
     expect(labels).toContain('Money Accounts');
     expect(labels).toContain('Cash Book & P&L');
+    expect(labels).toContain('Chart of Accounts');
+    expect(labels).toContain('Journal Entries');
+    expect(labels).toContain('Financial Statements');
+    expect(labels).toContain('Accounting Periods');
+    expect(labels).toContain('Bank Reconciliation');
     expect(labels).toContain('Staff & Payroll');
     expect(labels).toContain('Suppliers & Payables');
     expect(labels).toContain('Purchase Invoices');
