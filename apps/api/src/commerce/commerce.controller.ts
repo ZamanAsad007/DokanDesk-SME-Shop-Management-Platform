@@ -24,15 +24,24 @@ import {
   cancelOnlineOrderSchema,
   convertOnlineOrderToInvoiceSchema,
   createOnlineOrderSchema,
+  createShipmentSchema,
   onlineOrderQuerySchema,
+  shipmentQuerySchema,
+  simulateCourierWebhookSchema,
   updateOnlineOrderSchema,
+  upsertCourierProviderConfigSchema,
   type CancelOnlineOrderInput,
   type ConvertOnlineOrderToInvoiceInput,
   type CreateOnlineOrderInput,
+  type CreateShipmentInput,
   type OnlineOrderQueryInput,
+  type ShipmentQueryInput,
+  type SimulateCourierWebhookInput,
   type UpdateOnlineOrderInput,
+  type UpsertCourierProviderConfigInput,
 } from './dto/commerce.dto.js';
 import { OnlineOrdersService } from './online-orders.service.js';
+import { ShipmentsService } from './shipments.service.js';
 
 @ApiTags('Social Commerce, Couriers & COD')
 @ApiBearerAuth('JWT-auth')
@@ -41,6 +50,7 @@ import { OnlineOrdersService } from './online-orders.service.js';
 export class CommerceController {
   constructor(
     @Inject(OnlineOrdersService) private readonly onlineOrdersService: OnlineOrdersService,
+    @Inject(ShipmentsService) private readonly shipmentsService: ShipmentsService,
   ) {}
 
   // ================= ONLINE ORDERS INBOX =================
@@ -122,5 +132,66 @@ export class CommerceController {
     dto: ConvertOnlineOrderToInvoiceInput,
   ) {
     return this.onlineOrdersService.convertOnlineOrderToInvoice(tenantId, user.sub, id, dto);
+  }
+
+  // ================= COURIER PROVIDERS & SHIPMENTS =================
+
+  @Get('providers')
+  @RequirePermissions(Permission.COMMERCE_VIEW)
+  @ApiOperation({ summary: 'List registered courier providers and tenant configurations' })
+  async listCourierProviders(@CurrentTenant() tenantId: string) {
+    return this.shipmentsService.listProviders(tenantId);
+  }
+
+  @Post('providers/config')
+  @RequirePermissions(Permission.COURIER_MANAGE)
+  @ApiOperation({ summary: 'Create or update courier provider configuration for this shop' })
+  async upsertCourierProviderConfig(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Body(new ZodValidationPipe(upsertCourierProviderConfigSchema))
+    dto: UpsertCourierProviderConfigInput,
+  ) {
+    return this.shipmentsService.upsertProviderConfig(tenantId, user.sub, dto);
+  }
+
+  @Get('shipments')
+  @RequirePermissions(Permission.COMMERCE_VIEW)
+  @ApiOperation({ summary: 'List courier shipments with tracking and COD status filters' })
+  async listShipments(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(shipmentQuerySchema)) query: ShipmentQueryInput,
+  ) {
+    return this.shipmentsService.listShipments(tenantId, query);
+  }
+
+  @Post('shipments')
+  @RequirePermissions(Permission.COURIER_MANAGE)
+  @ApiOperation({ summary: 'Book a new shipment with a courier provider' })
+  async createShipment(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Body(new ZodValidationPipe(createShipmentSchema)) dto: CreateShipmentInput,
+  ) {
+    return this.shipmentsService.createShipment(tenantId, user.sub, dto);
+  }
+
+  @Get('shipments/:id')
+  @RequirePermissions(Permission.COMMERCE_VIEW)
+  @ApiOperation({ summary: 'Get shipment details and tracking event timeline' })
+  async getShipment(@CurrentTenant() tenantId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.shipmentsService.getShipmentById(tenantId, id);
+  }
+
+  @Post('shipments/:id/simulate-webhook')
+  @RequirePermissions(Permission.COURIER_MANAGE)
+  @ApiOperation({ summary: 'Simulate a courier tracking webhook status update' })
+  async simulateWebhook(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(simulateCourierWebhookSchema)) dto: SimulateCourierWebhookInput,
+  ) {
+    return this.shipmentsService.simulateWebhook(tenantId, user.sub, id, dto);
   }
 }

@@ -6,8 +6,11 @@ import { CustomersModule } from '../customers/customers.module.js';
 import { AccountsModule } from '../accounts/accounts.module.js';
 import { AccountingCoreModule } from '../accounting/accounting-core.module.js';
 import { OnlineOrdersService } from './online-orders.service.js';
+import { ShipmentsService } from './shipments.service.js';
+import { CourierProviderRegistry } from './providers/mock-courier.providers.js';
 import { CommerceController } from './commerce.controller.js';
 import { CommercePublicController } from './commerce-public.controller.js';
+import { CommerceWebhookController } from './commerce-webhook.controller.js';
 
 @Module({
   imports: [
@@ -18,8 +21,8 @@ import { CommercePublicController } from './commerce-public.controller.js';
     AccountsModule,
     AccountingCoreModule,
   ],
-  controllers: [CommerceController, CommercePublicController],
-  providers: [OnlineOrdersService],
-  exports: [OnlineOrdersService],
+  controllers: [CommerceController, CommercePublicController, CommerceWebhookController],
+  providers: [OnlineOrdersService, ShipmentsService, CourierProviderRegistry],
+  exports: [OnlineOrdersService, ShipmentsService],
 })
 export class CommerceModule {}
