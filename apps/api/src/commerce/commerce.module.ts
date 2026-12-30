@@ -7,6 +7,7 @@ import { AccountsModule } from '../accounts/accounts.module.js';
 import { AccountingCoreModule } from '../accounting/accounting-core.module.js';
 import { OnlineOrdersService } from './online-orders.service.js';
 import { ShipmentsService } from './shipments.service.js';
+import { CodReconciliationService } from './cod-reconciliation.service.js';
 import { CourierProviderRegistry } from './providers/mock-courier.providers.js';
 import { CommerceController } from './commerce.controller.js';
 import { CommercePublicController } from './commerce-public.controller.js';
@@ -22,7 +23,12 @@ import { CommerceWebhookController } from './commerce-webhook.controller.js';
     AccountingCoreModule,
   ],
   controllers: [CommerceController, CommercePublicController, CommerceWebhookController],
-  providers: [OnlineOrdersService, ShipmentsService, CourierProviderRegistry],
-  exports: [OnlineOrdersService, ShipmentsService],
+  providers: [
+    OnlineOrdersService,
+    ShipmentsService,
+    CodReconciliationService,
+    CourierProviderRegistry,
+  ],
+  exports: [OnlineOrdersService, ShipmentsService, CodReconciliationService],
 })
 export class CommerceModule {}

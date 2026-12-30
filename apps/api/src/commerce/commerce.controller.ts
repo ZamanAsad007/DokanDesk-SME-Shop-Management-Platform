@@ -22,19 +22,29 @@ import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import {
   cancelOnlineOrderSchema,
+  codReconciliationQuerySchema,
+  codRemittanceQuerySchema,
   convertOnlineOrderToInvoiceSchema,
+  createCodRemittanceSchema,
   createOnlineOrderSchema,
   createShipmentSchema,
   onlineOrderQuerySchema,
+  openCodDisputeSchema,
+  resolveCodDisputeSchema,
   shipmentQuerySchema,
   simulateCourierWebhookSchema,
   updateOnlineOrderSchema,
   upsertCourierProviderConfigSchema,
   type CancelOnlineOrderInput,
+  type CodReconciliationQueryInput,
+  type CodRemittanceQueryInput,
   type ConvertOnlineOrderToInvoiceInput,
+  type CreateCodRemittanceInput,
   type CreateOnlineOrderInput,
   type CreateShipmentInput,
   type OnlineOrderQueryInput,
+  type OpenCodDisputeInput,
+  type ResolveCodDisputeInput,
   type ShipmentQueryInput,
   type SimulateCourierWebhookInput,
   type UpdateOnlineOrderInput,
@@ -42,6 +52,7 @@ import {
 } from './dto/commerce.dto.js';
 import { OnlineOrdersService } from './online-orders.service.js';
 import { ShipmentsService } from './shipments.service.js';
+import { CodReconciliationService } from './cod-reconciliation.service.js';
 
 @ApiTags('Social Commerce, Couriers & COD')
 @ApiBearerAuth('JWT-auth')
@@ -51,6 +62,7 @@ export class CommerceController {
   constructor(
     @Inject(OnlineOrdersService) private readonly onlineOrdersService: OnlineOrdersService,
     @Inject(ShipmentsService) private readonly shipmentsService: ShipmentsService,
+    @Inject(CodReconciliationService) private readonly codService: CodReconciliationService,
   ) {}
 
   // ================= ONLINE ORDERS INBOX =================
@@ -193,5 +205,62 @@ export class CommerceController {
     @Body(new ZodValidationPipe(simulateCourierWebhookSchema)) dto: SimulateCourierWebhookInput,
   ) {
     return this.shipmentsService.simulateWebhook(tenantId, user.sub, id, dto);
+  }
+
+  // ================= COD TRACKING, RECONCILIATION & DISPUTES =================
+
+  @Get('cod/reconciliation')
+  @RequirePermissions(Permission.COMMERCE_VIEW)
+  @ApiOperation({ summary: 'Get COD expected vs collected vs remitted reconciliation view' })
+  async getCodReconciliation(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(codReconciliationQuerySchema)) query: CodReconciliationQueryInput,
+  ) {
+    return this.codService.getReconciliation(tenantId, query);
+  }
+
+  @Get('cod/remittances')
+  @RequirePermissions(Permission.COMMERCE_VIEW)
+  @ApiOperation({ summary: 'List COD payout remittances' })
+  async listCodRemittances(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(codRemittanceQuerySchema)) query: CodRemittanceQueryInput,
+  ) {
+    return this.codService.listRemittances(tenantId, query);
+  }
+
+  @Post('cod/remittances')
+  @RequirePermissions(Permission.COD_RECONCILE)
+  @ApiOperation({ summary: 'Record a COD remittance payout into a MoneyAccount' })
+  async createCodRemittance(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Body(new ZodValidationPipe(createCodRemittanceSchema)) dto: CreateCodRemittanceInput,
+  ) {
+    return this.codService.createRemittance(tenantId, user.sub, dto);
+  }
+
+  @Post('shipments/:id/dispute')
+  @RequirePermissions(Permission.COD_RECONCILE)
+  @ApiOperation({ summary: 'Open a COD discrepancy dispute on a shipment' })
+  async openCodDispute(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(openCodDisputeSchema)) dto: OpenCodDisputeInput,
+  ) {
+    return this.codService.openDispute(tenantId, user.sub, id, dto);
+  }
+
+  @Post('shipments/:id/dispute/resolve')
+  @RequirePermissions(Permission.COD_RECONCILE)
+  @ApiOperation({ summary: 'Resolve an open COD dispute on a shipment' })
+  async resolveCodDispute(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(resolveCodDisputeSchema)) dto: ResolveCodDisputeInput,
+  ) {
+    return this.codService.resolveDispute(tenantId, user.sub, id, dto);
   }
 }

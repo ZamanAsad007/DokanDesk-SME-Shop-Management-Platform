@@ -862,6 +862,85 @@ export class AccountingService implements OnModuleInit {
     });
   }
 
+  async autoPostCodRemittanceInternal(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      branchId?: string | null;
+      remittanceId: string;
+      remittanceNumber: string;
+      providerCode: string;
+      remittedAt: Date;
+      moneyAccountType: MoneyAccountType;
+      grossCodPaisa: number;
+      courierFeePaisa: number;
+      netReceivedPaisa: number;
+      arSettledPaisa: number;
+      userId?: string | null;
+    },
+  ) {
+    if (params.grossCodPaisa <= 0) return null;
+
+    const accounts = await this.ensureDefaultChartOfAccountsInternal(
+      tx,
+      params.tenantId,
+      params.userId,
+    );
+    const cashKey = mapMoneyAccountTypeToSystemKey(params.moneyAccountType);
+    const lines: JournalLinePostingInput[] = [];
+
+    if (params.netReceivedPaisa > 0) {
+      lines.push({
+        accountId: this.getRequiredAccountId(accounts, cashKey),
+        debitPaisa: params.netReceivedPaisa,
+        creditPaisa: 0,
+        description: `COD payout received (${params.providerCode}) ${params.remittanceNumber}`,
+      });
+    }
+
+    if (params.courierFeePaisa > 0) {
+      lines.push({
+        accountId: this.getRequiredAccountId(accounts, SystemAccountKey.OPERATING_EXPENSE),
+        debitPaisa: params.courierFeePaisa,
+        creditPaisa: 0,
+        description: `Courier delivery/COD charges ${params.remittanceNumber}`,
+      });
+    }
+
+    if (params.arSettledPaisa > 0) {
+      lines.push({
+        accountId: this.getRequiredAccountId(accounts, SystemAccountKey.ACCOUNTS_RECEIVABLE),
+        debitPaisa: 0,
+        creditPaisa: params.arSettledPaisa,
+        description: `COD receivables settled ${params.remittanceNumber}`,
+      });
+    }
+
+    const residualPaisa = params.grossCodPaisa - params.arSettledPaisa;
+    if (residualPaisa > 0) {
+      lines.push({
+        accountId: this.getRequiredAccountId(accounts, SystemAccountKey.OTHER_INCOME),
+        debitPaisa: 0,
+        creditPaisa: residualPaisa,
+        description: `COD remittance settlement ${params.remittanceNumber}`,
+      });
+    }
+
+    if (lines.length < 2) return null;
+
+    return this.postJournalEntryInternal(tx, {
+      tenantId: params.tenantId,
+      branchId: params.branchId ?? null,
+      entryDate: params.remittedAt,
+      source: JournalEntrySource.COD_REMITTANCE,
+      referenceType: 'COD_REMITTANCE',
+      referenceId: params.remittanceId,
+      description: `COD Remittance ${params.remittanceNumber} (${params.providerCode})`,
+      userId: params.userId,
+      lines,
+    });
+  }
+
   async autoPostExpenseInternal(
     tx: Prisma.TransactionClient,
     params: {
