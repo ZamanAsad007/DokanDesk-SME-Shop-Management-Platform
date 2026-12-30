@@ -162,6 +162,14 @@ model Tenant {
   bank_statements       BankStatement[]
   bank_statement_lines  BankStatementLine[]
   bank_reconciliations  BankReconciliation[]
+  commerce_counters     CommerceCounter[]
+  online_orders         OnlineOrder[]
+  online_order_items    OnlineOrderItem[]
+  courier_provider_configs CourierProviderConfig[]
+  shipments             Shipment[]
+  shipment_events       ShipmentEvent[]
+  cod_remittances       CodRemittance[]
+  cod_remittance_items  CodRemittanceItem[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -290,6 +298,7 @@ model Product {
   production_orders      ProductionOrder[]     @relation("ProductionFinishedProduct")
   production_items_as_raw ProductionOrderItem[] @relation("ProductionRawProduct")
   wastage_logs           WastageLog[]
+  online_order_items     OnlineOrderItem[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -319,6 +328,7 @@ model ProductVariant {
   quotation_items        QuotationItem[]
   sales_order_items      SalesOrderItem[]
   delivery_challan_items DeliveryChallanItem[]
+  online_order_items     OnlineOrderItem[]
 
   @@unique([tenant_id, sku])
   @@index([tenant_id])
@@ -392,6 +402,9 @@ model Branch {
   payroll_runs      PayrollRun[]
   journal_entries   JournalEntry[]
   journal_lines     JournalLine[]
+  online_orders     OnlineOrder[]
+  shipments         Shipment[]
+  cod_remittances   CodRemittance[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -890,6 +903,7 @@ model Customer {
   promotion_redemptions PromotionRedemption[]
   product_serials     ProductSerial[]
   warranty_claims     WarrantyClaim[]
+  online_orders       OnlineOrder[]
 
   @@unique([tenant_id, phone])
   @@index([tenant_id])
@@ -1081,6 +1095,7 @@ model Sale {
   promo_discount_paisa BigInt     @default(0)
   discount_paisa       BigInt     @default(0)
   vat_paisa            BigInt     @default(0)
+  delivery_charge_paisa BigInt    @default(0)
   total_paisa          BigInt
   paid_paisa           BigInt     @default(0)
   due_paisa            BigInt     @default(0)
@@ -1102,6 +1117,8 @@ model Sale {
   promotion_redemptions PromotionRedemption[]
   product_serials      ProductSerial[]
   warranty_claims      WarrantyClaim[]
+  online_orders        OnlineOrder[]
+  shipments            Shipment[]
 
   @@unique([tenant_id, branch_id, invoice_number])
   @@unique([tenant_id, idempotency_key])
@@ -1186,6 +1203,7 @@ model SaleReturn {
   created_at        DateTime         @default(now()) @db.Timestamptz
 
   items             SaleReturnItem[]
+  rto_shipments     Shipment[]
 
   @@unique([tenant_id, return_number])
   @@index([tenant_id])
@@ -1235,6 +1253,7 @@ enum AccountTransactionType {
   SALE_RECEIPT
   SALE_REFUND
   CUSTOMER_COLLECTION
+  COD_REMITTANCE
   SUPPLIER_PAYMENT
   ADJUSTMENT
 }
@@ -1285,6 +1304,7 @@ model MoneyAccount {
   payroll_runs          PayrollRun[]
   bank_statements       BankStatement[]
   bank_reconciliations  BankReconciliation[]
+  cod_remittances       CodRemittance[]
 
   @@unique([tenant_id, name])
   @@index([tenant_id])
@@ -2570,6 +2590,7 @@ enum JournalEntrySource {
   PURCHASE
   PURCHASE_RETURN
   CUSTOMER_PAYMENT
+  COD_REMITTANCE
   SUPPLIER_PAYMENT
   EXPENSE
   EXPENSE_VOID
@@ -2803,4 +2824,267 @@ model BankReconciliation {
 
   @@index([tenant_id, money_account_id, reconciliation_date])
   @@map("bank_reconciliations")
+}
+
+// ================= SOCIAL COMMERCE, COURIERS & COD (PHASE 29) =================
+
+enum OnlineOrderSource {
+  PUBLIC_CATALOG
+  FACEBOOK
+  INSTAGRAM
+  WHATSAPP
+  PHONE
+  OTHER
+}
+
+enum OnlineOrderStatus {
+  PENDING
+  CONFIRMED
+  INVOICED
+  CANCELLED
+}
+
+enum ShipmentStatus {
+  PENDING
+  PICKED
+  IN_TRANSIT
+  DELIVERED
+  RETURNED
+}
+
+enum CodStatus {
+  NOT_APPLICABLE
+  PENDING_COLLECTION
+  COLLECTED
+  PARTIALLY_REMITTED
+  REMITTED
+  DISPUTED
+  CANCELLED
+}
+
+enum CodDisputeStatus {
+  NONE
+  OPEN
+  RESOLVED
+}
+
+model CommerceCounter {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenant_id    String   @db.Uuid
+  tenant       Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  counter_type String   @db.VarChar(32)
+  last_seq     Int      @default(0)
+  updated_at   DateTime @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, counter_type])
+  @@index([tenant_id])
+  @@map("commerce_counters")
+}
+
+model OnlineOrder {
+  id                    String            @id @default(uuid()) @db.Uuid
+  tenant_id             String            @db.Uuid
+  tenant                Tenant            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id             String            @db.Uuid
+  branch                Branch            @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  customer_id           String?           @db.Uuid
+  customer              Customer?         @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  sale_id               String?           @db.Uuid
+  sale                  Sale?             @relation(fields: [sale_id], references: [id], onDelete: SetNull)
+  order_number          String            @db.VarChar(64)
+  public_token          String            @unique @db.VarChar(64)
+  source                OnlineOrderSource @default(PUBLIC_CATALOG)
+  status                OnlineOrderStatus @default(PENDING)
+  customer_name         String            @db.VarChar(128)
+  customer_phone        String            @db.VarChar(32)
+  customer_email        String?           @db.VarChar(191)
+  delivery_address      String            @db.Text
+  delivery_area         String?           @db.VarChar(128)
+  notes                 String?           @db.Text
+  is_cod                Boolean           @default(true)
+  subtotal_paisa        BigInt
+  discount_paisa        BigInt            @default(0)
+  delivery_charge_paisa BigInt            @default(0)
+  vat_paisa             BigInt            @default(0)
+  total_paisa           BigInt
+  confirmed_by          String?           @db.Uuid
+  confirmed_at          DateTime?         @db.Timestamptz
+  cancelled_by          String?           @db.Uuid
+  cancelled_at          DateTime?         @db.Timestamptz
+  cancel_reason         String?           @db.VarChar(255)
+  created_by            String?           @db.Uuid
+  created_at            DateTime          @default(now()) @db.Timestamptz
+  updated_at            DateTime          @updatedAt @db.Timestamptz
+
+  items                 OnlineOrderItem[]
+  shipments             Shipment[]
+
+  @@unique([tenant_id, order_number])
+  @@index([tenant_id, status, created_at])
+  @@index([tenant_id, branch_id])
+  @@index([tenant_id, sale_id])
+  @@map("online_orders")
+}
+
+model OnlineOrderItem {
+  id               String          @id @default(uuid()) @db.Uuid
+  tenant_id        String          @db.Uuid
+  tenant           Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  online_order_id  String          @db.Uuid
+  online_order     OnlineOrder     @relation(fields: [online_order_id], references: [id], onDelete: Cascade)
+  product_id       String          @db.Uuid
+  product          Product         @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  variant_id       String?         @db.Uuid
+  variant          ProductVariant? @relation(fields: [variant_id], references: [id], onDelete: SetNull)
+  product_name     String          @db.VarChar(191)
+  sku              String          @db.VarChar(64)
+  quantity         Decimal         @db.Decimal(14, 3)
+  unit_price_paisa BigInt
+  discount_paisa   BigInt          @default(0)
+  vat_rate_percent Decimal         @default(0.00) @db.Decimal(5, 2)
+  vat_paisa        BigInt          @default(0)
+  total_paisa      BigInt
+  created_at       DateTime        @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([online_order_id])
+  @@map("online_order_items")
+}
+
+model CourierProviderConfig {
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenant_id            String   @db.Uuid
+  tenant               Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  provider_code        String   @db.VarChar(32)
+  display_name         String   @db.VarChar(64)
+  is_active            Boolean  @default(true)
+  default_charge_paisa BigInt   @default(0)
+  webhook_secret       String?  @db.VarChar(128)
+  created_at           DateTime @default(now()) @db.Timestamptz
+  updated_at           DateTime @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, provider_code])
+  @@index([tenant_id])
+  @@map("courier_provider_configs")
+}
+
+model Shipment {
+  id                   String           @id @default(uuid()) @db.Uuid
+  tenant_id            String           @db.Uuid
+  tenant               Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id            String           @db.Uuid
+  branch               Branch           @relation(fields: [branch_id], references: [id], onDelete: Restrict)
+  online_order_id      String?          @db.Uuid
+  online_order         OnlineOrder?     @relation(fields: [online_order_id], references: [id], onDelete: SetNull)
+  sale_id              String?          @db.Uuid
+  sale                 Sale?            @relation(fields: [sale_id], references: [id], onDelete: SetNull)
+  shipment_number      String           @db.VarChar(64)
+  provider_code        String           @db.VarChar(32)
+  provider_shipment_id String?          @db.VarChar(128)
+  tracking_code        String           @db.VarChar(128)
+  recipient_name       String           @db.VarChar(128)
+  recipient_phone      String           @db.VarChar(32)
+  delivery_address     String           @db.Text
+  delivery_area        String?          @db.VarChar(128)
+  status               ShipmentStatus   @default(PENDING)
+  cod_status           CodStatus        @default(NOT_APPLICABLE)
+  cod_expected_paisa   BigInt           @default(0)
+  cod_collected_paisa  BigInt           @default(0)
+  cod_remitted_paisa   BigInt           @default(0)
+  courier_fee_paisa    BigInt           @default(0)
+  dispute_status       CodDisputeStatus @default(NONE)
+  dispute_reason       String?          @db.Text
+  dispute_expected_paisa BigInt?
+  dispute_actual_paisa BigInt?
+  dispute_opened_at    DateTime?        @db.Timestamptz
+  dispute_opened_by    String?          @db.Uuid
+  dispute_resolved_at  DateTime?        @db.Timestamptz
+  dispute_resolved_by  String?          @db.Uuid
+  dispute_resolution   String?          @db.Text
+  picked_at            DateTime?        @db.Timestamptz
+  in_transit_at        DateTime?        @db.Timestamptz
+  delivered_at         DateTime?        @db.Timestamptz
+  returned_at          DateTime?        @db.Timestamptz
+  rto_restocked_at     DateTime?        @db.Timestamptz
+  rto_sale_return_id   String?          @db.Uuid
+  rto_sale_return      SaleReturn?      @relation(fields: [rto_sale_return_id], references: [id], onDelete: SetNull)
+  cod_remitted_at      DateTime?        @db.Timestamptz
+  notes                String?          @db.Text
+  created_by           String?          @db.Uuid
+  created_at           DateTime         @default(now()) @db.Timestamptz
+  updated_at           DateTime         @updatedAt @db.Timestamptz
+
+  events               ShipmentEvent[]
+  remittance_items     CodRemittanceItem[]
+
+  @@unique([tenant_id, shipment_number])
+  @@unique([provider_code, tracking_code])
+  @@index([tenant_id, status, created_at])
+  @@index([tenant_id, cod_status])
+  @@index([tenant_id, dispute_status])
+  @@index([tenant_id, online_order_id])
+  @@index([tenant_id, sale_id])
+  @@map("shipments")
+}
+
+model ShipmentEvent {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenant_id    String         @db.Uuid
+  tenant       Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  shipment_id  String         @db.Uuid
+  shipment     Shipment       @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  status       ShipmentStatus
+  source       String         @db.VarChar(32)
+  notes        String?        @db.Text
+  raw_payload  Json?
+  occurred_at  DateTime       @default(now()) @db.Timestamptz
+  created_at   DateTime       @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, shipment_id, occurred_at])
+  @@map("shipment_events")
+}
+
+model CodRemittance {
+  id                  String              @id @default(uuid()) @db.Uuid
+  tenant_id           String              @db.Uuid
+  tenant              Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  branch_id           String?             @db.Uuid
+  branch              Branch?             @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  money_account_id    String              @db.Uuid
+  money_account       MoneyAccount        @relation(fields: [money_account_id], references: [id], onDelete: Restrict)
+  remittance_number   String              @db.VarChar(64)
+  provider_code       String              @db.VarChar(32)
+  reference_number    String?             @db.VarChar(128)
+  gross_cod_paisa     BigInt
+  courier_fee_paisa   BigInt              @default(0)
+  net_received_paisa  BigInt
+  remitted_at         DateTime            @default(now()) @db.Timestamptz
+  notes               String?             @db.Text
+  created_by          String?             @db.Uuid
+  created_at          DateTime            @default(now()) @db.Timestamptz
+
+  items               CodRemittanceItem[]
+
+  @@unique([tenant_id, remittance_number])
+  @@index([tenant_id, remitted_at])
+  @@index([tenant_id, provider_code])
+  @@map("cod_remittances")
+}
+
+model CodRemittanceItem {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenant_id         String        @db.Uuid
+  tenant            Tenant        @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  remittance_id     String        @db.Uuid
+  remittance        CodRemittance @relation(fields: [remittance_id], references: [id], onDelete: Cascade)
+  shipment_id       String        @db.Uuid
+  shipment          Shipment      @relation(fields: [shipment_id], references: [id], onDelete: Restrict)
+  remitted_paisa    BigInt
+  courier_fee_paisa BigInt        @default(0)
+  net_paisa         BigInt
+  created_at        DateTime      @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, remittance_id])
+  @@index([tenant_id, shipment_id])
+  @@map("cod_remittance_items")
 }

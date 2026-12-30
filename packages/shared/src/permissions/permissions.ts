@@ -95,6 +95,12 @@ export const Permission = {
   // Full Double-Entry Accounting (Phase 28)
   ACCOUNTING_JOURNAL: 'accounting.journal',
   ACCOUNTING_CLOSE_PERIOD: 'accounting.close_period',
+
+  // Social Commerce, Couriers & COD (Phase 29)
+  COMMERCE_VIEW: 'commerce.view',
+  COMMERCE_MANAGE: 'commerce.manage',
+  COURIER_MANAGE: 'courier.manage',
+  COD_RECONCILE: 'cod.reconcile',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -147,6 +153,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.HR_ATTENDANCE,
     Permission.HR_PAYROLL,
     Permission.ACCOUNTING_JOURNAL,
+    Permission.COMMERCE_VIEW,
+    Permission.COMMERCE_MANAGE,
+    Permission.COURIER_MANAGE,
+    Permission.COD_RECONCILE,
   ],
 
   [Role.CASHIER]: [
@@ -161,6 +171,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.DUES_COLLECT,
     Permission.REPORTS_OWN_SHIFT,
     Permission.WARRANTY_VIEW,
+    Permission.COMMERCE_VIEW,
+    Permission.COMMERCE_MANAGE,
   ],
 
   [Role.ACCOUNTANT]: [
@@ -182,6 +194,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.HR_PAYROLL,
     Permission.ACCOUNTING_JOURNAL,
     Permission.ACCOUNTING_CLOSE_PERIOD,
+    Permission.COMMERCE_VIEW,
+    Permission.COD_RECONCILE,
   ],
 
   [Role.STOREKEEPER]: [
@@ -198,6 +212,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.PRODUCTION_MANAGE,
     Permission.HR_VIEW,
     Permission.HR_ATTENDANCE,
+    Permission.COMMERCE_VIEW,
+    Permission.COURIER_MANAGE,
   ],
 };
 
