@@ -64,6 +64,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     chartAccountId: '',
     journalEntryId: '',
     bankStatementId: '',
+    onlineOrderId: '',
+    shipmentId: '',
   };
 
   beforeAll(async () => {
@@ -496,6 +498,29 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       });
     expect(stmtRes.status).toBe(201);
     alphaIds.bankStatementId = stmtRes.body.data.statement.id;
+
+    // Seed Social Commerce OnlineOrder & Shipment for Alpha
+    const onlineOrderRes = await request(server)
+      .post('/api/v1/commerce/orders')
+      .set(harness.alpha.authHeaders)
+      .send({
+        branchId: harness.alpha.branchId,
+        customerName: 'Alpha Secret Online Buyer',
+        customerPhone: '01799990001',
+        deliveryAddress: 'Dhaka',
+        items: [{ productId: alphaIds.productId, quantity: 1 }],
+      });
+    expect(onlineOrderRes.status).toBe(201);
+    alphaIds.onlineOrderId = onlineOrderRes.body.data.id;
+
+    const shipmentRes = await request(server)
+      .post('/api/v1/commerce/shipments')
+      .set(harness.alpha.authHeaders)
+      .send({
+        onlineOrderId: alphaIds.onlineOrderId,
+      });
+    expect(shipmentRes.status).toBe(201);
+    alphaIds.shipmentId = shipmentRes.body.data.id;
   });
 
   afterAll(async () => {
@@ -631,6 +656,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/hr/payslips/${alphaIds.payslipId}/pdf`,
       `/api/v1/accounting/journal-entries/${alphaIds.journalEntryId}`,
       `/api/v1/accounting/bank-statements/${alphaIds.bankStatementId}`,
+      `/api/v1/commerce/orders/${alphaIds.onlineOrderId}`,
+      `/api/v1/commerce/shipments/${alphaIds.shipmentId}`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
@@ -649,6 +676,17 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       .set(beta)
       .send({ reason: 'Cross-tenant hack' });
     expect(voidExp.status).toBe(404);
+
+    const confirmOrder = await request(server)
+      .post(`/api/v1/commerce/orders/${alphaIds.onlineOrderId}/confirm`)
+      .set(beta);
+    expect(confirmOrder.status).toBe(404);
+
+    const openDispute = await request(server)
+      .post(`/api/v1/commerce/shipments/${alphaIds.shipmentId}/dispute`)
+      .set(beta)
+      .send({ reason: 'Cross-tenant dispute' });
+    expect(openDispute.status).toBe(404);
 
     // Reports & Platform routes scoped strictly to Beta
     const reportRoutes = [
@@ -687,6 +725,11 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/accounting/reports/balance-sheet',
       '/api/v1/accounting/reports/cash-flow',
       '/api/v1/accounting/bank-statements',
+      '/api/v1/commerce/orders',
+      '/api/v1/commerce/providers',
+      '/api/v1/commerce/shipments',
+      '/api/v1/commerce/cod/reconciliation',
+      '/api/v1/commerce/cod/remittances',
       '/api/v1/platform/audit-logs',
       '/api/v1/jobs/reconciliations',
       '/api/v1/notifications/logs',

@@ -25,6 +25,7 @@ import { PromotionsModule } from './promotions/promotions.module.js';
 import { WarrantyModule } from './warranty/warranty.module.js';
 import { ProductionModule } from './production/production.module.js';
 import { HrModule } from './hr/hr.module.js';
+import { CommerceModule } from './commerce/commerce.module.js';
 import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
 import {
   GLOBAL_THROTTLE_LIMIT,
@@ -64,6 +65,7 @@ import {
     WarrantyModule,
     ProductionModule,
     HrModule,
+    CommerceModule,
   ],
   controllers: [],
   providers: [

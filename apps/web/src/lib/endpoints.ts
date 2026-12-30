@@ -1756,3 +1756,207 @@ export const accountingApi = {
       { method: 'POST', body: { notes } },
     ),
 };
+
+export const commerceApi = {
+  // Public Catalog & Order Tracking (unauthenticated)
+  getPublicCatalog: (
+    slug: string,
+    query: { search?: string; categoryId?: string; page?: number; limit?: number } = {},
+  ) =>
+    apiRequest<import('./types').PublicCatalogResponse>(`/public/catalog/${slug}`, {
+      query,
+      skipAuth: true,
+    }),
+
+  submitPublicOrder: (
+    slug: string,
+    data: {
+      branchId?: string | null;
+      customerName: string;
+      customerPhone: string;
+      customerEmail?: string | null;
+      deliveryAddress: string;
+      deliveryArea?: string | null;
+      notes?: string | null;
+      items: Array<{ productId: string; variantId?: string | null; quantity: number }>;
+      website?: string;
+    },
+  ) =>
+    apiRequest<import('./types').PublicOrderSubmitted>(`/public/catalog/${slug}/orders`, {
+      method: 'POST',
+      body: data,
+      skipAuth: true,
+    }),
+
+  getPublicOrderStatus: (token: string) =>
+    apiRequest<import('./types').PublicOrderStatusResponse>(`/public/orders/${token}`, {
+      skipAuth: true,
+    }),
+
+  // Online Orders Inbox
+  listOrders: (
+    query: {
+      branchId?: string;
+      status?: string;
+      source?: string;
+      isCod?: boolean;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequestPaginated<import('./types').OnlineOrderRecord[]>('/commerce/orders', { query }),
+
+  getOrder: (id: string) =>
+    apiRequest<import('./types').OnlineOrderRecord>(`/commerce/orders/${id}`),
+
+  createOrder: (data: Record<string, unknown>) =>
+    apiRequest<import('./types').OnlineOrderRecord>('/commerce/orders', {
+      method: 'POST',
+      body: data,
+    }),
+
+  updateOrder: (id: string, data: Record<string, unknown>) =>
+    apiRequest<import('./types').OnlineOrderRecord>(`/commerce/orders/${id}`, {
+      method: 'PATCH',
+      body: data,
+    }),
+
+  confirmOrder: (id: string) =>
+    apiRequest<import('./types').OnlineOrderRecord>(`/commerce/orders/${id}/confirm`, {
+      method: 'POST',
+    }),
+
+  cancelOrder: (id: string, reason: string) =>
+    apiRequest<import('./types').OnlineOrderRecord>(`/commerce/orders/${id}/cancel`, {
+      method: 'POST',
+      body: { reason },
+    }),
+
+  convertOrderToInvoice: (
+    id: string,
+    data: {
+      branchId?: string;
+      payments?: Array<{ method: string; amountPaisa: number; referenceNumber?: string | null }>;
+      notes?: string;
+    } = {},
+  ) =>
+    apiRequest<import('./types').OnlineOrderRecord>(`/commerce/orders/${id}/convert-to-invoice`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  // Courier Providers & Shipments
+  listProviders: () =>
+    apiRequest<import('./types').CourierProviderRecord[]>('/commerce/providers'),
+
+  upsertProviderConfig: (data: {
+    providerCode: string;
+    displayName: string;
+    isActive: boolean;
+    defaultChargePaisa: number;
+    webhookSecret?: string | null;
+  }) =>
+    apiRequest<import('./types').CourierProviderRecord>('/commerce/providers/config', {
+      method: 'POST',
+      body: data,
+    }),
+
+  listShipments: (
+    query: {
+      branchId?: string;
+      providerCode?: string;
+      status?: string;
+      codStatus?: string;
+      disputeStatus?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequestPaginated<import('./types').ShipmentRecord[]>('/commerce/shipments', { query }),
+
+  getShipment: (id: string) =>
+    apiRequest<import('./types').ShipmentRecord>(`/commerce/shipments/${id}`),
+
+  createShipment: (data: {
+    onlineOrderId?: string | null;
+    saleId?: string | null;
+    branchId?: string | null;
+    providerCode: string;
+    codExpectedPaisa?: number;
+    courierFeePaisa?: number;
+    notes?: string | null;
+  }) =>
+    apiRequest<import('./types').ShipmentRecord>('/commerce/shipments', {
+      method: 'POST',
+      body: data,
+    }),
+
+  simulateWebhook: (
+    shipmentId: string,
+    data: { status: string; codCollectedPaisa?: number; notes?: string },
+  ) =>
+    apiRequest<import('./types').ShipmentRecord>(
+      `/commerce/shipments/${shipmentId}/simulate-webhook`,
+      {
+        method: 'POST',
+        body: data,
+      },
+    ),
+
+  // COD Reconciliation & Disputes
+  getCodReconciliation: (
+    query: {
+      branchId?: string;
+      providerCode?: string;
+      codStatus?: string;
+      disputeStatus?: string;
+      onlyMismatches?: boolean;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<import('./types').CodReconciliationResponse>('/commerce/cod/reconciliation', {
+      query,
+    }),
+
+  listCodRemittances: (
+    query: { providerCode?: string; branchId?: string; page?: number; limit?: number } = {},
+  ) =>
+    apiRequestPaginated<import('./types').CodRemittanceRecord[]>('/commerce/cod/remittances', {
+      query,
+    }),
+
+  createCodRemittance: (data: {
+    providerCode: string;
+    moneyAccountId: string;
+    branchId?: string | null;
+    referenceNumber?: string | null;
+    notes?: string | null;
+    items: Array<{ shipmentId: string; remittedPaisa: number; courierFeePaisa: number }>;
+  }) =>
+    apiRequest<import('./types').CodRemittanceRecord>('/commerce/cod/remittances', {
+      method: 'POST',
+      body: data,
+    }),
+
+  openCodDispute: (
+    shipmentId: string,
+    data: { reason: string; expectedPaisa?: number; actualPaisa?: number },
+  ) =>
+    apiRequest<import('./types').ShipmentRecord>(`/commerce/shipments/${shipmentId}/dispute`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  resolveCodDispute: (
+    shipmentId: string,
+    data: { resolution: string; adjustedCollectedPaisa?: number; markAsRemitted?: boolean },
+  ) =>
+    apiRequest<import('./types').ShipmentRecord>(
+      `/commerce/shipments/${shipmentId}/dispute/resolve`,
+      { method: 'POST', body: data },
+    ),
+};

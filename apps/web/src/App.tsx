@@ -56,6 +56,11 @@ import { PublicQuotationPage } from '@/pages/b2b/PublicQuotationPage';
 import { PromotionsPage } from '@/pages/promotions/PromotionsPage';
 import { BundlesPage } from '@/pages/promotions/BundlesPage';
 import { WarrantyDeskPage } from '@/pages/warranty/WarrantyDeskPage';
+import { PublicCatalogPage } from '@/pages/commerce/PublicCatalogPage';
+import { PublicOrderTrackPage } from '@/pages/commerce/PublicOrderTrackPage';
+import { OnlineOrdersPage } from '@/pages/commerce/OnlineOrdersPage';
+import { ShipmentsPage } from '@/pages/commerce/ShipmentsPage';
+import { CodReconciliationPage } from '@/pages/commerce/CodReconciliationPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -74,6 +79,8 @@ export function AppRoutes() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/quotes/public/:token" element={<PublicQuotationPage />} />
+      <Route path="/shop/:slug" element={<PublicCatalogPage />} />
+      <Route path="/shop/track/:token" element={<PublicOrderTrackPage />} />
 
       <Route
         path="/pos"
@@ -222,6 +229,31 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.WARRANTY_VIEW, Permission.WARRANTY_MANAGE]}>
               <WarrantyDeskPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/commerce/orders"
+          element={
+            <ProtectedRoute anyPermission={[Permission.COMMERCE_VIEW, Permission.COMMERCE_MANAGE]}>
+              <OnlineOrdersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/commerce/shipments"
+          element={
+            <ProtectedRoute anyPermission={[Permission.COMMERCE_VIEW, Permission.COURIER_MANAGE]}>
+              <ShipmentsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/commerce/cod"
+          element={
+            <ProtectedRoute anyPermission={[Permission.COMMERCE_VIEW, Permission.COD_RECONCILE]}>
+              <CodReconciliationPage />
             </ProtectedRoute>
           }
         />

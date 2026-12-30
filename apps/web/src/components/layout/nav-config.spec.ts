@@ -29,6 +29,9 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Sales History');
     expect(labels).toContain('Shifts & Register');
     expect(labels).toContain('Warranty Desk');
+    expect(labels).toContain('Online Orders');
+    expect(labels).toContain('Courier Shipments');
+    expect(labels).toContain('COD Reconciliation');
     expect(labels).toContain('Customers');
     expect(labels).toContain('Due Aging');
     expect(labels).toContain('Suppliers & Payables');
@@ -66,6 +69,9 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Sales History');
     expect(labels).toContain('Shifts & Register');
     expect(labels).toContain('Warranty Desk');
+    expect(labels).toContain('Online Orders');
+    expect(labels).toContain('Courier Shipments');
+    expect(labels).toContain('COD Reconciliation');
     expect(labels).toContain('Customers');
     expect(labels).toContain('Products');
     expect(labels).not.toContain('Suppliers & Payables');

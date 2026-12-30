@@ -2459,3 +2459,295 @@ export interface BankStatementDetailResponse {
   statement: BankStatementRecord & { lines: BankStatementLineRecord[] };
   bookTransactions: Array<AccountTransaction & { isMatchedToThisStatement: boolean }>;
 }
+
+// ================= SOCIAL COMMERCE, COURIERS & COD (PHASE 29) =================
+
+export interface PublicCatalogProduct {
+  id: string;
+  name: string;
+  description: string | null;
+  sku: string;
+  sellingPricePaisa: number;
+  mrpPaisa: number | null;
+  vatRatePercent: number;
+  imageUrl: string | null;
+  isBundle: boolean;
+  availableQty: number;
+  inStock: boolean;
+  category: { id: string; name: string } | null;
+  brand: { id: string; name: string } | null;
+  unit: { id: string; name: string; code: string };
+  variants: Array<{
+    id: string;
+    name: string;
+    sku: string;
+    sellingPricePaisa: number;
+    attributes: Record<string, unknown>;
+  }>;
+}
+
+export interface PublicCatalogResponse {
+  shop: {
+    name: string;
+    slug: string;
+    currency: string;
+    vatRatePercent: number;
+    branches: Array<{
+      id: string;
+      name: string;
+      code: string;
+      isMain: boolean;
+      address: string | null;
+    }>;
+  };
+  categories: Array<{ id: string; name: string }>;
+  items: PublicCatalogProduct[];
+  meta: PaginationMeta;
+}
+
+export interface PublicOrderSubmitted {
+  orderNumber: string;
+  publicToken: string;
+  status: 'PENDING' | 'CONFIRMED' | 'INVOICED' | 'CANCELLED';
+  shopName: string;
+  shopSlug: string;
+  currency: string;
+  subtotalPaisa: number;
+  vatPaisa: number;
+  deliveryChargePaisa: number;
+  totalPaisa: number;
+  createdAt: string;
+  items: Array<{
+    productName: string;
+    sku: string;
+    quantity: number;
+    unitPricePaisa: number;
+    vatPaisa: number;
+    totalPaisa: number;
+  }>;
+}
+
+export interface PublicOrderStatusResponse {
+  orderNumber: string;
+  status: 'PENDING' | 'CONFIRMED' | 'INVOICED' | 'CANCELLED';
+  isCod: boolean;
+  shop: { name: string; slug: string; currency: string };
+  branch: { name: string; code: string };
+  customerName: string;
+  maskedPhone: string;
+  subtotalPaisa: number;
+  discountPaisa: number;
+  deliveryChargePaisa: number;
+  vatPaisa: number;
+  totalPaisa: number;
+  createdAt: string;
+  items: Array<{
+    productName: string;
+    sku: string;
+    quantity: number;
+    unitPricePaisa: number;
+    totalPaisa: number;
+  }>;
+  shipment: {
+    shipmentNumber: string;
+    providerCode: string;
+    trackingCode: string;
+    status: 'PENDING' | 'PICKED' | 'IN_TRANSIT' | 'DELIVERED' | 'RETURNED';
+    deliveredAt: string | null;
+    returnedAt: string | null;
+  } | null;
+}
+
+export interface OnlineOrderItemRecord {
+  id: string;
+  product_id: string;
+  variant_id: string | null;
+  product_name: string;
+  sku: string;
+  quantity: number;
+  unit_price_paisa: number;
+  discount_paisa: number;
+  vat_rate_percent: number;
+  vat_paisa: number;
+  total_paisa: number;
+}
+
+export interface OnlineOrderRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  customer_id: string | null;
+  sale_id: string | null;
+  order_number: string;
+  public_token: string;
+  source: 'PUBLIC_CATALOG' | 'FACEBOOK' | 'INSTAGRAM' | 'WHATSAPP' | 'PHONE' | 'OTHER';
+  status: 'PENDING' | 'CONFIRMED' | 'INVOICED' | 'CANCELLED';
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string | null;
+  delivery_address: string;
+  delivery_area: string | null;
+  notes: string | null;
+  is_cod: boolean;
+  subtotal_paisa: number;
+  discount_paisa: number;
+  delivery_charge_paisa: number;
+  vat_paisa: number;
+  total_paisa: number;
+  cancel_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  branch?: { id: string; name: string; code: string };
+  customer?: { id: string; name: string; phone: string | null; current_due_paisa: number } | null;
+  sale?: {
+    id: string;
+    invoice_number: string;
+    status: string;
+    total_paisa: number;
+    paid_paisa: number;
+    due_paisa: number;
+  } | null;
+  items: OnlineOrderItemRecord[];
+  shipments?: Array<{
+    id: string;
+    shipment_number: string;
+    provider_code: string;
+    tracking_code: string;
+    status: string;
+    cod_status: string;
+    cod_expected_paisa: number;
+    cod_collected_paisa: number;
+    cod_remitted_paisa: number;
+    dispute_status: string;
+  }>;
+}
+
+export interface CourierProviderRecord {
+  providerCode: string;
+  displayName: string;
+  isActive: boolean;
+  supportsWebhook: boolean;
+  defaultChargePaisa: number;
+  hasWebhookSecret: boolean;
+  configured: boolean;
+}
+
+export interface ShipmentEventRecord {
+  id: string;
+  status: 'PENDING' | 'PICKED' | 'IN_TRANSIT' | 'DELIVERED' | 'RETURNED';
+  source: string;
+  notes: string | null;
+  occurred_at: string;
+}
+
+export interface ShipmentRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  online_order_id: string | null;
+  sale_id: string | null;
+  shipment_number: string;
+  provider_code: string;
+  tracking_code: string;
+  recipient_name: string;
+  recipient_phone: string;
+  delivery_address: string;
+  delivery_area: string | null;
+  status: 'PENDING' | 'PICKED' | 'IN_TRANSIT' | 'DELIVERED' | 'RETURNED';
+  cod_status:
+    | 'NOT_APPLICABLE'
+    | 'PENDING_COLLECTION'
+    | 'COLLECTED'
+    | 'PARTIALLY_REMITTED'
+    | 'REMITTED'
+    | 'DISPUTED'
+    | 'CANCELLED';
+  cod_expected_paisa: number;
+  cod_collected_paisa: number;
+  cod_remitted_paisa: number;
+  courier_fee_paisa: number;
+  dispute_status: 'NONE' | 'OPEN' | 'RESOLVED';
+  dispute_reason: string | null;
+  dispute_expected_paisa: number | null;
+  dispute_actual_paisa: number | null;
+  dispute_resolution: string | null;
+  delivered_at: string | null;
+  returned_at: string | null;
+  rto_restocked_at: string | null;
+  rto_sale_return_id: string | null;
+  cod_remitted_at: string | null;
+  notes: string | null;
+  created_at: string;
+  branch?: { id: string; name: string; code: string };
+  online_order?: { id: string; order_number: string; source: string; status: string } | null;
+  sale?: { id: string; invoice_number: string; status: string; due_paisa: number } | null;
+  rto_sale_return?: { id: string; return_number: string; total_paisa: number } | null;
+  events: ShipmentEventRecord[];
+}
+
+export interface CodReconciliationItem {
+  id: string;
+  shipmentNumber: string;
+  providerCode: string;
+  trackingCode: string;
+  recipientName: string;
+  recipientPhone: string;
+  branch: { id: string; name: string; code: string };
+  onlineOrder: { id: string; orderNumber: string } | null;
+  sale: { id: string; invoiceNumber: string; duePaisa: number; totalPaisa: number } | null;
+  status: ShipmentRecord['status'];
+  codStatus: ShipmentRecord['cod_status'];
+  disputeStatus: ShipmentRecord['dispute_status'];
+  disputeReason: string | null;
+  disputeResolution: string | null;
+  codExpectedPaisa: number;
+  codCollectedPaisa: number;
+  codRemittedPaisa: number;
+  courierFeePaisa: number;
+  pendingCollectionPaisa: number;
+  pendingRemittancePaisa: number;
+  collectionVariancePaisa: number;
+  remittanceVariancePaisa: number;
+  hasMismatch: boolean;
+  deliveredAt: string | null;
+  codRemittedAt: string | null;
+  createdAt: string;
+}
+
+export interface CodReconciliationResponse {
+  summary: {
+    totalShipments: number;
+    totalExpectedPaisa: number;
+    totalCollectedPaisa: number;
+    totalRemittedPaisa: number;
+    totalCourierFeePaisa: number;
+    pendingCollectionPaisa: number;
+    pendingRemittancePaisa: number;
+    totalVariancePaisa: number;
+    openDisputesCount: number;
+  };
+  items: CodReconciliationItem[];
+  meta: PaginationMeta;
+}
+
+export interface CodRemittanceRecord {
+  id: string;
+  remittance_number: string;
+  provider_code: string;
+  reference_number: string | null;
+  gross_cod_paisa: number;
+  courier_fee_paisa: number;
+  net_received_paisa: number;
+  remitted_at: string;
+  notes: string | null;
+  branch?: { id: string; name: string; code: string } | null;
+  money_account?: { id: string; name: string; type: MoneyAccountType };
+  items: Array<{
+    id: string;
+    shipment_id: string;
+    remitted_paisa: number;
+    courier_fee_paisa: number;
+    net_paisa: number;
+    shipment?: { id: string; shipment_number: string; tracking_code: string };
+  }>;
+}

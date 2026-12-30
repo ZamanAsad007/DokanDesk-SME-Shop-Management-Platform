@@ -10,6 +10,12 @@ export const GLOBAL_THROTTLE_TTL_MS = 60_000;
 export const GLOBAL_THROTTLE_LIMIT = 300;
 export const AUTH_THROTTLE_TTL_MS = 60_000;
 export const AUTH_THROTTLE_LIMIT = 20;
+export const PUBLIC_CATALOG_THROTTLE_TTL_MS = 60_000;
+export const PUBLIC_CATALOG_THROTTLE_LIMIT = 120;
+export const PUBLIC_ORDER_THROTTLE_TTL_MS = 60_000;
+export const PUBLIC_ORDER_THROTTLE_LIMIT = 15;
+export const COURIER_WEBHOOK_THROTTLE_TTL_MS = 60_000;
+export const COURIER_WEBHOOK_THROTTLE_LIMIT = 120;
 
 /**
  * Builds Helmet security headers configuration that protects API endpoints

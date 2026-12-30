@@ -90,6 +90,19 @@ describe('RBAC Permissions Matrix', () => {
     expect(hasPermission(Role.CASHIER, Permission.ACCOUNTING_JOURNAL)).toBe(false);
   });
 
+  it('Commerce, courier, and COD reconciliation permissions follow role separation', () => {
+    expect(hasPermission(Role.MANAGER, Permission.COMMERCE_MANAGE)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.COURIER_MANAGE)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.COD_RECONCILE)).toBe(true);
+    expect(hasPermission(Role.CASHIER, Permission.COMMERCE_MANAGE)).toBe(true);
+    expect(hasPermission(Role.CASHIER, Permission.COURIER_MANAGE)).toBe(false);
+    expect(hasPermission(Role.CASHIER, Permission.COD_RECONCILE)).toBe(false);
+    expect(hasPermission(Role.STOREKEEPER, Permission.COURIER_MANAGE)).toBe(true);
+    expect(hasPermission(Role.STOREKEEPER, Permission.COD_RECONCILE)).toBe(false);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.COD_RECONCILE)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.COURIER_MANAGE)).toBe(false);
+  });
+
   it('getRolePermissions returns an immutable list of permissions', () => {
     const cashierPerms = getRolePermissions(Role.CASHIER);
     expect(cashierPerms).toContain(Permission.SALES_CREATE);
