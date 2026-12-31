@@ -28,20 +28,24 @@ import { CustomersService } from '../customers/customers.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { AccountingService } from '../accounting/accounting.service.js';
 import { PromotionsService } from '../promotions/promotions.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
   ApiErrorCode,
+  MessagingPurpose,
   Permission,
   Role,
   calculateCreditTermsDueDate,
   calculateSaleTotals,
   formatBranchInvoiceNumber,
+  formatPaisa,
   generateQrSvg,
   hasPermission,
   maskPhoneNumber,
   resolveTieredUnitPrice,
   validateSalePaymentSum,
   type CreatePublicLinkInput,
+  type SendReceiptMessageInput,
   type TieredPriceListInput,
 } from '@dokandesk/shared';
 import {
@@ -88,6 +92,7 @@ export class SalesService {
     @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
     @Optional() @Inject(PromotionsService) private readonly promotionsService?: PromotionsService,
     @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
+    @Optional() @Inject(NotificationsService) private readonly notificationsService?: NotificationsService,
   ) {}
 
   // ================= 1. CHECKOUT (TRANSACTIONAL) =================
@@ -2431,6 +2436,65 @@ export class SalesService {
       link: {
         expiresAt: record.expires_at,
       },
+    };
+  }
+
+  async sendDigitalReceiptMessage(
+    tenantId: string,
+    userId: string,
+    saleId: string,
+    dto: SendReceiptMessageInput,
+  ) {
+    if (!this.notificationsService) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Notifications service is not available',
+      });
+    }
+
+    const sale = await this.getSaleById(tenantId, saleId);
+    const recipientPhone = dto.recipientPhone?.trim() || sale.customer?.phone?.trim() || '';
+    if (!recipientPhone) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Customer phone number is required to send digital receipt',
+      });
+    }
+
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { name: true, currency: true },
+    });
+
+    const link = await this.getOrCreateActiveDigitalReceiptForSale(
+      tenantId,
+      saleId,
+      userId,
+      dto.expiresInDays,
+    );
+
+    const curr = tenant?.currency === 'BDT' ? '৳' : `${tenant?.currency ?? 'BDT'} `;
+    const totalText = formatPaisa(Number(sale.total_paisa), { currencySymbol: curr });
+    const message = `Thank you for shopping at ${tenant?.name ?? 'DokanDesk'}! Invoice ${sale.invoice_number} (${totalText}). View digital receipt: ${link.url}`;
+
+    const dispatch = await this.notificationsService.sendCustomerMessage({
+      tenantId,
+      channel: dto.channel,
+      type: MessagingPurpose.RECEIPT,
+      purpose: MessagingPurpose.RECEIPT,
+      recipientPhone,
+      customerId: sale.customer_id,
+      message,
+      metadata: {
+        saleId: sale.id,
+        invoiceNumber: sale.invoice_number,
+        receiptLinkId: link.id,
+      },
+    });
+
+    return {
+      ...dispatch,
+      receiptUrl: link.url,
     };
   }
 }

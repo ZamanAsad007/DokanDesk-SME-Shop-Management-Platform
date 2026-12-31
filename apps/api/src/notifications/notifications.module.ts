@@ -4,6 +4,11 @@ import { EMAIL_PROVIDER } from './providers/email-provider.interface.js';
 import { SmtpEmailProvider } from './providers/smtp-email.provider.js';
 import { SMS_PROVIDER } from './providers/sms-provider.interface.js';
 import { MockSmsProvider } from './providers/mock-sms.provider.js';
+import {
+  MessagingProviderRegistry,
+  MockSmsMessagingProvider,
+  MockWhatsAppMessagingProvider,
+} from './providers/mock-messaging.providers.js';
 import { NotificationsService } from './notifications.service.js';
 import { NotificationsController } from './notifications.controller.js';
 
@@ -19,8 +24,11 @@ import { NotificationsController } from './notifications.controller.js';
       provide: SMS_PROVIDER,
       useClass: MockSmsProvider,
     },
+    MockSmsMessagingProvider,
+    MockWhatsAppMessagingProvider,
+    MessagingProviderRegistry,
     NotificationsService,
   ],
-  exports: [NotificationsService, EMAIL_PROVIDER, SMS_PROVIDER],
+  exports: [NotificationsService, EMAIL_PROVIDER, SMS_PROVIDER, MessagingProviderRegistry],
 })
 export class NotificationsModule {}

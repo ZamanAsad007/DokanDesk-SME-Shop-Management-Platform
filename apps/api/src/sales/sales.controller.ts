@@ -50,7 +50,9 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import {
   Permission,
   createPublicLinkSchema,
+  sendReceiptMessageSchema,
   type CreatePublicLinkInput,
+  type SendReceiptMessageInput,
 } from '@dokandesk/shared';
 
 @ApiTags('Sales')
@@ -293,5 +295,17 @@ export class SalesController {
     @Param('linkId', ParseUUIDPipe) linkId: string,
   ) {
     return this.salesService.revokeDigitalReceiptLink(tenantId, user.sub, id, linkId);
+  }
+
+  @Post(':id/send-receipt')
+  @RequirePermissions(Permission.SALES_CREATE)
+  @ApiOperation({ summary: 'Send digital receipt link via SMS or WhatsApp (respects opt-out)' })
+  async sendDigitalReceiptMessage(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(sendReceiptMessageSchema)) dto: SendReceiptMessageInput,
+  ) {
+    return this.salesService.sendDigitalReceiptMessage(tenantId, user.sub, id, dto);
   }
 }

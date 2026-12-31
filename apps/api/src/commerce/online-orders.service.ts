@@ -24,13 +24,17 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { AccountingService } from '../accounting/accounting.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { resolvePublicWebBaseUrl } from '../common/security/public-link-token.js';
 import {
   ApiErrorCode,
+  MessagingPurpose,
   calculateOnlineOrderTotals,
   formatBranchInvoiceNumber,
   isHoneypotTriggered,
   maskPhoneNumber,
   validateSalePaymentSum,
+  type SendOrderUpdateMessageInput,
 } from '@dokandesk/shared';
 import type {
   CancelOnlineOrderInput,
@@ -85,6 +89,7 @@ export class OnlineOrdersService {
     @Inject(CustomersService) private readonly customersService: CustomersService,
     @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
     @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
+    @Optional() @Inject(NotificationsService) private readonly notificationsService?: NotificationsService,
   ) {}
 
   // ================= PUBLIC CATALOG & ORDER SUBMISSION =================
@@ -1439,5 +1444,48 @@ export class OnlineOrdersService {
     });
 
     return formatBranchInvoiceNumber(branchCode, nextNumber);
+  }
+
+  async sendOrderUpdateNotification(
+    tenantId: string,
+    orderId: string,
+    dto: SendOrderUpdateMessageInput,
+  ) {
+    if (!this.notificationsService) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Notifications service is not available',
+      });
+    }
+
+    const order = await this.getOnlineOrderById(tenantId, orderId);
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { name: true },
+    });
+
+    const trackUrl = `${resolvePublicWebBaseUrl()}/shop/track/${order.public_token}`;
+    const latestShipment = order.shipments[0];
+    const shipmentSnippet = latestShipment
+      ? ` Shipment ${latestShipment.tracking_code} is ${latestShipment.status}.`
+      : '';
+    const message =
+      dto.customMessage?.trim() ||
+      `${tenant?.name ?? 'Shop'} update for order ${order.order_number}: status is ${order.status}.${shipmentSnippet} Track: ${trackUrl}`;
+
+    return this.notificationsService.sendCustomerMessage({
+      tenantId,
+      channel: dto.channel,
+      type: MessagingPurpose.ORDER_UPDATE,
+      purpose: MessagingPurpose.ORDER_UPDATE,
+      recipientPhone: order.customer_phone,
+      customerId: order.customer_id,
+      message,
+      metadata: {
+        onlineOrderId: order.id,
+        orderNumber: order.order_number,
+        status: order.status,
+      },
+    });
   }
 }

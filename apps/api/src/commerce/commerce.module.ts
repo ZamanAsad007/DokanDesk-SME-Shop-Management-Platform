@@ -5,6 +5,7 @@ import { InventoryModule } from '../inventory/inventory.module.js';
 import { CustomersModule } from '../customers/customers.module.js';
 import { AccountsModule } from '../accounts/accounts.module.js';
 import { AccountingCoreModule } from '../accounting/accounting-core.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { OnlineOrdersService } from './online-orders.service.js';
 import { ShipmentsService } from './shipments.service.js';
 import { CodReconciliationService } from './cod-reconciliation.service.js';
@@ -21,6 +22,7 @@ import { CommerceWebhookController } from './commerce-webhook.controller.js';
     CustomersModule,
     AccountsModule,
     AccountingCoreModule,
+    NotificationsModule,
   ],
   controllers: [CommerceController, CommercePublicController, CommerceWebhookController],
   providers: [

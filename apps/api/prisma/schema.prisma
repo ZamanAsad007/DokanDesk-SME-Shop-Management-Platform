@@ -171,6 +171,7 @@ model Tenant {
   cod_remittances       CodRemittance[]
   cod_remittance_items  CodRemittanceItem[]
   digital_receipt_tokens DigitalReceiptToken[]
+  messaging_opt_outs    MessagingOptOut[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -889,6 +890,9 @@ model Customer {
   credit_limit_paisa  BigInt?
   opening_due_paisa   BigInt         @default(0)
   current_due_paisa   BigInt         @default(0)
+  sms_opt_out         Boolean        @default(false)
+  whatsapp_opt_out    Boolean        @default(false)
+  opt_out_updated_at  DateTime?      @db.Timestamptz
   is_active           Boolean        @default(true)
   created_by          String?        @db.Uuid
   created_at          DateTime       @default(now()) @db.Timestamptz
@@ -905,6 +909,7 @@ model Customer {
   product_serials     ProductSerial[]
   warranty_claims     WarrantyClaim[]
   online_orders       OnlineOrder[]
+  messaging_opt_outs  MessagingOptOut[]
 
   @@unique([tenant_id, phone])
   @@index([tenant_id])
@@ -3109,4 +3114,27 @@ model DigitalReceiptToken {
   @@index([tenant_id, sale_id])
   @@index([tenant_id, expires_at])
   @@map("digital_receipt_tokens")
+}
+
+model MessagingOptOut {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenant_id        String              @db.Uuid
+  tenant           Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  customer_id      String?             @db.Uuid
+  customer         Customer?           @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  channel          NotificationChannel
+  phone_normalized String              @db.VarChar(32)
+  phone_masked     String              @db.VarChar(32)
+  reason           String?             @db.VarChar(255)
+  source           String              @default("STAFF") @db.VarChar(32)
+  opted_out_at     DateTime            @default(now()) @db.Timestamptz
+  opted_in_at      DateTime?           @db.Timestamptz
+  created_by       String?             @db.Uuid
+  created_at       DateTime            @default(now()) @db.Timestamptz
+  updated_at       DateTime            @updatedAt @db.Timestamptz
+
+  @@unique([tenant_id, channel, phone_normalized])
+  @@index([tenant_id, channel, opted_in_at])
+  @@index([tenant_id, customer_id])
+  @@map("messaging_opt_outs")
 }
