@@ -47,7 +47,23 @@ import { CurrentTenant } from '../auth/decorators/current-tenant.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import { Permission } from '@dokandesk/shared';
+import {
+  Permission,
+  approvePendingCollectionSchema,
+  createPublicLinkSchema,
+  customerFeedbackQuerySchema,
+  pendingCollectionQuerySchema,
+  rejectPendingCollectionSchema,
+  satisfactionReportQuerySchema,
+  sendCustomerReminderSchema,
+  type ApprovePendingCollectionInput,
+  type CreatePublicLinkInput,
+  type CustomerFeedbackQueryInput,
+  type PendingCollectionQueryInput,
+  type RejectPendingCollectionInput,
+  type SatisfactionReportQueryInput,
+  type SendCustomerReminderInput,
+} from '@dokandesk/shared';
 
 @ApiTags('Customers')
 @ApiBearerAuth('JWT-auth')
@@ -88,6 +104,60 @@ export class CustomersController {
   ) {
     const { customerId, ...body } = dto;
     return this.customersService.collectPayment(tenantId, user.sub, customerId, body);
+  }
+
+  @Get('feedback')
+  @RequirePermissions(Permission.CUSTOMERS_VIEW)
+  @ApiOperation({ summary: 'List post-purchase customer feedback entries' })
+  async listFeedback(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(customerFeedbackQuerySchema)) query: CustomerFeedbackQueryInput,
+  ) {
+    return this.customersService.listFeedback(tenantId, query);
+  }
+
+  @Get('feedback/report')
+  @RequirePermissions(Permission.CUSTOMERS_VIEW)
+  @ApiOperation({ summary: 'Get customer satisfaction report metrics and trends' })
+  async getSatisfactionReport(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(satisfactionReportQuerySchema)) query: SatisfactionReportQueryInput,
+  ) {
+    return this.customersService.getSatisfactionReport(tenantId, query);
+  }
+
+  @Get('pending-collections')
+  @RequirePermissions(Permission.CUSTOMERS_VIEW)
+  @ApiOperation({ summary: 'List customer-submitted Pay My Due requests awaiting approval' })
+  async listPendingCollections(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(pendingCollectionQuerySchema)) query: PendingCollectionQueryInput,
+  ) {
+    return this.customersService.listPendingCollections(tenantId, query);
+  }
+
+  @Post('pending-collections/:requestId/approve')
+  @RequirePermissions(Permission.DUES_COLLECT)
+  @ApiOperation({ summary: 'Approve a pending due collection and post payment to ledger & accounts' })
+  async approvePendingCollection(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Body(new ZodValidationPipe(approvePendingCollectionSchema)) dto: ApprovePendingCollectionInput,
+  ) {
+    return this.customersService.approvePendingCollection(tenantId, user.sub, requestId, dto);
+  }
+
+  @Post('pending-collections/:requestId/reject')
+  @RequirePermissions(Permission.DUES_COLLECT)
+  @ApiOperation({ summary: 'Reject a pending due collection request' })
+  async rejectPendingCollection(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Body(new ZodValidationPipe(rejectPendingCollectionSchema)) dto: RejectPendingCollectionInput,
+  ) {
+    return this.customersService.rejectPendingCollection(tenantId, user.sub, requestId, dto);
   }
 
   // ================= CUSTOMERS CRUD =================
@@ -235,5 +305,55 @@ export class CustomersController {
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', buffer.length.toString());
     res.send(buffer);
+  }
+
+  // ================= E-STATEMENT LINKS & REMINDERS =================
+
+  @Post(':id/statement-link')
+  @RequirePermissions(Permission.CUSTOMERS_VIEW)
+  @ApiOperation({ summary: 'Generate a signed, expiring, revocable customer e-statement link' })
+  async createStatementLink(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(createPublicLinkSchema)) dto: CreatePublicLinkInput,
+  ) {
+    return this.customersService.createStatementLink(tenantId, user.sub, id, dto);
+  }
+
+  @Get(':id/statement-links')
+  @RequirePermissions(Permission.CUSTOMERS_VIEW)
+  @ApiOperation({ summary: 'List e-statement links generated for a customer' })
+  async listStatementLinks(
+    @CurrentTenant() tenantId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.customersService.listStatementLinks(tenantId, id);
+  }
+
+  @Post(':id/statement-links/:linkId/revoke')
+  @RequirePermissions(Permission.CUSTOMERS_MANAGE)
+  @ApiOperation({ summary: 'Revoke a customer e-statement link' })
+  async revokeStatementLink(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('linkId', ParseUUIDPipe) linkId: string,
+  ) {
+    return this.customersService.revokeStatementLink(tenantId, user.sub, id, linkId);
+  }
+
+  @Post(':id/send-reminder')
+  @RequirePermissions(Permission.DUES_COLLECT)
+  @ApiOperation({
+    summary: 'Send due reminder with optional e-statement link via SMS or WhatsApp',
+  })
+  async sendDueReminder(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(sendCustomerReminderSchema)) dto: SendCustomerReminderInput,
+  ) {
+    return this.customersService.sendCustomerDueReminder(tenantId, user.sub, id, dto);
   }
 }

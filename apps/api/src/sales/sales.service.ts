@@ -46,6 +46,7 @@ import {
   validateSalePaymentSum,
   type CreatePublicLinkInput,
   type SendReceiptMessageInput,
+  type SubmitReceiptFeedbackInput,
   type TieredPriceListInput,
 } from '@dokandesk/shared';
 import {
@@ -2357,6 +2358,14 @@ export class SalesService {
               },
               orderBy: { created_at: 'asc' },
             },
+            feedback: {
+              select: {
+                id: true,
+                rating: true,
+                comment: true,
+                created_at: true,
+              },
+            },
           },
         },
       },
@@ -2436,6 +2445,53 @@ export class SalesService {
       link: {
         expiresAt: record.expires_at,
       },
+      feedback: sale.feedback
+        ? {
+            id: sale.feedback.id,
+            rating: sale.feedback.rating,
+            comment: sale.feedback.comment,
+            createdAt: sale.feedback.created_at,
+          }
+        : null,
+    };
+  }
+
+  async submitReceiptFeedback(token: string, dto: SubmitReceiptFeedbackInput) {
+    const record = await this.resolvePublicDigitalReceiptRecord(token);
+    const { sale, tenant } = record;
+
+    if (sale.status === SaleStatus.VOIDED) {
+      throw new BadRequestException({
+        code: ApiErrorCode.INVOICE_ALREADY_VOIDED,
+        message: 'Cannot submit feedback for a voided invoice',
+      });
+    }
+
+    if (sale.feedback) {
+      throw new ConflictException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Feedback has already been submitted for this invoice',
+      });
+    }
+
+    const feedback = await this.prisma.customerFeedback.create({
+      data: {
+        tenant_id: tenant.id,
+        branch_id: sale.branch.id,
+        sale_id: sale.id,
+        customer_id: sale.customer?.id ?? null,
+        cashier_id: sale.cashier.id,
+        rating: dto.rating,
+        comment: dto.comment ?? null,
+        channel: 'DIGITAL_RECEIPT',
+      },
+    });
+
+    return {
+      id: feedback.id,
+      rating: feedback.rating,
+      comment: feedback.comment,
+      createdAt: feedback.created_at,
     };
   }
 
