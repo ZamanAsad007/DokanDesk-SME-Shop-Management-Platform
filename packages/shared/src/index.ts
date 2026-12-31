@@ -23,3 +23,4 @@ export * from './hr/hr.js';
 export * from './accounting/accounting.js';
 export * from './commerce/commerce.js';
 export * from './commerce/qr.js';
+export * from './customer-portal/customer-portal.js';

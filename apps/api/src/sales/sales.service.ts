@@ -36,11 +36,20 @@ import {
   calculateCreditTermsDueDate,
   calculateSaleTotals,
   formatBranchInvoiceNumber,
+  generateQrSvg,
   hasPermission,
+  maskPhoneNumber,
   resolveTieredUnitPrice,
   validateSalePaymentSum,
+  type CreatePublicLinkInput,
   type TieredPriceListInput,
 } from '@dokandesk/shared';
+import {
+  generatePublicTokenId,
+  resolvePublicWebBaseUrl,
+  signPublicLinkToken,
+  verifyPublicLinkToken,
+} from '../common/security/public-link-token.js';
 import type {
   CloseShiftDto,
   CreateHeldCartDto,
@@ -608,6 +617,12 @@ export class SalesService {
 
   async getSaleReceiptHtml(tenantId: string, saleId: string): Promise<string> {
     const data = await this.buildSaleDocumentData(tenantId, saleId);
+    const digitalReceipt = await this.getOrCreateActiveDigitalReceiptForSale(tenantId, saleId);
+    data.digitalReceipt = {
+      url: digitalReceipt.url,
+      qrSvg: digitalReceipt.qrSvg,
+      expiresAt: digitalReceipt.expiresAt,
+    };
     return this.saleInvoicePdfService.generateThermalReceiptHtml(data);
   }
 
@@ -2116,6 +2131,306 @@ export class SalesService {
       cashOutPaisa,
       expectedCashPaisa,
       cashMovements,
+    };
+  }
+
+  // ================= 7. DIGITAL RECEIPT LINKS (PHASE 30) =================
+
+  private buildDigitalReceiptResponse(
+    record: {
+      id: string;
+      sale_id: string;
+      token_id: string;
+      expires_at: Date;
+      revoked_at: Date | null;
+      last_accessed_at: Date | null;
+      created_at: Date;
+    },
+    includeSecretToken = false,
+  ) {
+    const now = new Date();
+    const isActive = !record.revoked_at && record.expires_at > now;
+    const token =
+      includeSecretToken && isActive
+        ? signPublicLinkToken({
+            type: 'RECEIPT',
+            tokenId: record.token_id,
+            expiresAt: record.expires_at,
+          })
+        : undefined;
+    const url = token ? `${resolvePublicWebBaseUrl()}/r/${token}` : undefined;
+    const qrSvg = url ? generateQrSvg(url, { size: 120, margin: 2 }) : undefined;
+
+    return {
+      id: record.id,
+      saleId: record.sale_id,
+      isActive,
+      expiresAt: record.expires_at,
+      revokedAt: record.revoked_at,
+      lastAccessedAt: record.last_accessed_at,
+      createdAt: record.created_at,
+      ...(token ? { token } : {}),
+      ...(url ? { url } : {}),
+      ...(qrSvg ? { qrSvg } : {}),
+    };
+  }
+
+  async createDigitalReceiptLink(
+    tenantId: string,
+    userId: string,
+    saleId: string,
+    dto: CreatePublicLinkInput,
+  ) {
+    await this.getSaleById(tenantId, saleId);
+
+    const expiresAt = new Date(Date.now() + dto.expiresInDays * 24 * 60 * 60 * 1000);
+    const tokenId = generatePublicTokenId();
+
+    const record = await this.prisma.digitalReceiptToken.create({
+      data: {
+        tenant_id: tenantId,
+        sale_id: saleId,
+        token_id: tokenId,
+        expires_at: expiresAt,
+        created_by: userId,
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        tenant_id: tenantId,
+        user_id: userId,
+        action: 'DIGITAL_RECEIPT_LINK_CREATED',
+        entity_type: 'DigitalReceiptToken',
+        entity_id: record.id,
+        new_values: { saleId, expiresAt: expiresAt.toISOString() },
+      },
+    });
+
+    return this.buildDigitalReceiptResponse(record, true);
+  }
+
+  async listDigitalReceiptLinks(tenantId: string, saleId: string) {
+    await this.getSaleById(tenantId, saleId);
+
+    const rows = await this.prisma.digitalReceiptToken.findMany({
+      where: { tenant_id: tenantId, sale_id: saleId },
+      orderBy: { created_at: 'desc' },
+      take: 25,
+    });
+
+    return rows.map((row) => this.buildDigitalReceiptResponse(row, false));
+  }
+
+  async revokeDigitalReceiptLink(
+    tenantId: string,
+    userId: string,
+    saleId: string,
+    linkId: string,
+  ) {
+    const existing = await this.prisma.digitalReceiptToken.findFirst({
+      where: { id: linkId, sale_id: saleId, tenant_id: tenantId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Digital receipt link not found',
+      });
+    }
+
+    if (existing.revoked_at) {
+      return { revoked: true, id: existing.id, revokedAt: existing.revoked_at };
+    }
+
+    const updated = await this.prisma.digitalReceiptToken.update({
+      where: { id: existing.id },
+      data: {
+        revoked_at: new Date(),
+        revoked_by: userId,
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        tenant_id: tenantId,
+        user_id: userId,
+        action: 'DIGITAL_RECEIPT_LINK_REVOKED',
+        entity_type: 'DigitalReceiptToken',
+        entity_id: updated.id,
+        new_values: { saleId },
+      },
+    });
+
+    return { revoked: true, id: updated.id, revokedAt: updated.revoked_at };
+  }
+
+  async getOrCreateActiveDigitalReceiptForSale(
+    tenantId: string,
+    saleId: string,
+    userId?: string,
+    expiresInDays = 30,
+  ): Promise<{ id: string; token: string; url: string; qrSvg: string; expiresAt: Date }> {
+    const minValidUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const existing = await this.prisma.digitalReceiptToken.findFirst({
+      where: {
+        tenant_id: tenantId,
+        sale_id: saleId,
+        revoked_at: null,
+        expires_at: { gt: minValidUntil },
+      },
+      orderBy: { created_at: 'desc' },
+    });
+
+    const record =
+      existing ??
+      (await this.prisma.digitalReceiptToken.create({
+        data: {
+          tenant_id: tenantId,
+          sale_id: saleId,
+          token_id: generatePublicTokenId(),
+          expires_at: new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000),
+          created_by: userId ?? null,
+        },
+      }));
+
+    const token = signPublicLinkToken({
+      type: 'RECEIPT',
+      tokenId: record.token_id,
+      expiresAt: record.expires_at,
+    });
+    const url = `${resolvePublicWebBaseUrl()}/r/${token}`;
+    const qrSvg = generateQrSvg(url, { size: 120, margin: 2 });
+
+    return {
+      id: record.id,
+      token,
+      url,
+      qrSvg,
+      expiresAt: record.expires_at,
+    };
+  }
+
+  async resolvePublicDigitalReceiptRecord(token: string) {
+    const verified = verifyPublicLinkToken(token, 'RECEIPT');
+    if (!verified) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Digital receipt link is invalid or expired',
+      });
+    }
+
+    const record = await this.prisma.digitalReceiptToken.findUnique({
+      where: { token_id: verified.tokenId },
+      include: {
+        tenant: { select: { id: true, name: true, slug: true, currency: true, status: true } },
+        sale: {
+          include: {
+            branch: { select: { id: true, name: true, code: true, address: true, phone: true } },
+            customer: { select: { id: true, name: true, phone: true } },
+            cashier: { select: { id: true, name: true } },
+            items: {
+              select: {
+                id: true,
+                product_name: true,
+                sku: true,
+                quantity: true,
+                unit_price_paisa: true,
+                discount_paisa: true,
+                vat_rate_percent: true,
+                vat_paisa: true,
+                total_paisa: true,
+                serial_numbers: true,
+              },
+              orderBy: { created_at: 'asc' },
+            },
+            payments: {
+              select: {
+                method: true,
+                amount_paisa: true,
+                reference_number: true,
+              },
+              orderBy: { created_at: 'asc' },
+            },
+          },
+        },
+      },
+    });
+
+    if (
+      !record ||
+      record.revoked_at !== null ||
+      record.expires_at <= new Date() ||
+      record.tenant.status !== 'ACTIVE'
+    ) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Digital receipt link is invalid, expired, or revoked',
+      });
+    }
+
+    await this.prisma.digitalReceiptToken.update({
+      where: { id: record.id },
+      data: { last_accessed_at: new Date() },
+    });
+
+    return record;
+  }
+
+  async getPublicDigitalReceipt(token: string) {
+    const record = await this.resolvePublicDigitalReceiptRecord(token);
+    const { sale, tenant } = record;
+
+    return {
+      shop: {
+        name: tenant.name,
+        slug: tenant.slug,
+        currency: tenant.currency,
+      },
+      branch: {
+        name: sale.branch.name,
+        code: sale.branch.code,
+        address: sale.branch.address,
+        phone: sale.branch.phone,
+      },
+      invoice: {
+        invoiceNumber: sale.invoice_number,
+        status: sale.status,
+        createdAt: sale.created_at,
+        cashierName: sale.cashier.name,
+        customerName: sale.customer?.name ?? 'Walk-in Customer',
+        maskedCustomerPhone: sale.customer?.phone ? maskPhoneNumber(sale.customer.phone) : null,
+        subtotalPaisa: Number(sale.subtotal_paisa),
+        discountPaisa: Number(sale.discount_paisa),
+        vatPaisa: Number(sale.vat_paisa),
+        deliveryChargePaisa: Number(sale.delivery_charge_paisa),
+        totalPaisa: Number(sale.total_paisa),
+        paidPaisa: Number(sale.paid_paisa),
+        duePaisa: Number(sale.due_paisa),
+        changePaisa: Number(sale.change_paisa),
+        notes: sale.notes,
+        items: sale.items.map((item) => ({
+          productName: item.product_name,
+          sku: item.sku,
+          quantity: Number(item.quantity),
+          unitPricePaisa: Number(item.unit_price_paisa),
+          discountPaisa: Number(item.discount_paisa),
+          vatRatePercent: Number(item.vat_rate_percent),
+          vatPaisa: Number(item.vat_paisa),
+          totalPaisa: Number(item.total_paisa),
+          serialNumbers: Array.isArray(item.serial_numbers)
+            ? item.serial_numbers.map((s) => String(s))
+            : [],
+        })),
+        payments: sale.payments.map((p) => ({
+          method: p.method,
+          amountPaisa: Number(p.amount_paisa),
+          referenceNumber: p.reference_number,
+        })),
+      },
+      link: {
+        expiresAt: record.expires_at,
+      },
     };
   }
 }

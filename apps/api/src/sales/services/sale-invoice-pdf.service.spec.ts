@@ -54,6 +54,22 @@ describe('SaleInvoicePdfService', () => {
     expect(html).toContain('BDT 193.50');
   });
 
+  it('includes QR code block on thermal receipt when digitalReceipt is provided', () => {
+    const service = new SaleInvoicePdfService();
+    const html = service.generateThermalReceiptHtml({
+      ...sampleData,
+      digitalReceipt: {
+        url: 'http://localhost:5173/r/v1.r.abc123.xyz.sig',
+        qrSvg: '<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112"></svg>',
+        expiresAt: new Date('2027-01-30T00:00:00Z'),
+      },
+    });
+
+    expect(html).toContain('Scan for digital receipt');
+    expect(html).toContain('<svg');
+    expect(html).toContain('2027-01-30');
+  });
+
   it('generates valid A4 PDF invoice buffer', async () => {
     const service = new SaleInvoicePdfService();
     const pdf = await service.generateA4InvoicePdf(sampleData);

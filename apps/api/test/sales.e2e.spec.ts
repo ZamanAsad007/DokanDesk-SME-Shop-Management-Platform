@@ -420,7 +420,7 @@ describe('Sales Engine, Concurrency, Returns, Voids & Shifts (e2e)', () => {
       .set('Authorization', cashierToken);
     expect(checkHeldGone.status).toBe(404);
 
-    // 80mm Receipt HTML
+    // 80mm Receipt HTML (includes QR code for signed digital receipt)
     const receiptRes = await request(app.getHttpServer())
       .get(`/api/v1/sales/${primarySaleId}/receipt`)
       .set('Authorization', cashierToken);
@@ -428,6 +428,49 @@ describe('Sales Engine, Concurrency, Returns, Voids & Shifts (e2e)', () => {
     expect(receiptRes.headers['content-type']).toContain('text/html');
     expect(receiptRes.text).toContain('MAIN-000001');
     expect(receiptRes.text).toContain('80mm');
+    expect(receiptRes.text).toContain('<svg');
+    expect(receiptRes.text).toContain('Scan for digital receipt');
+
+    // Signed Digital Receipt Link lifecycle: create -> public view -> tamper reject -> list -> revoke -> 404
+    const linkRes = await request(app.getHttpServer())
+      .post(`/api/v1/sales/${primarySaleId}/receipt-link`)
+      .set('Authorization', cashierToken)
+      .send({ expiresInDays: 14 });
+    expect(linkRes.status).toBe(201);
+    expect(linkRes.body.data.token).toBeTruthy();
+    expect(linkRes.body.data.qrSvg).toContain('<svg');
+    const linkId = linkRes.body.data.id as string;
+    const token = linkRes.body.data.token as string;
+
+    const publicReceipt = await request(app.getHttpServer()).get(
+      `/api/v1/public/receipts/${token}`,
+    );
+    expect(publicReceipt.status).toBe(200);
+    expect(publicReceipt.body.data.invoice.invoiceNumber).toBe('MAIN-000001');
+    expect(publicReceipt.body.data.invoice.items.length).toBeGreaterThan(0);
+    expect(publicReceipt.body.data.invoice.unitCostPaisa).toBeUndefined();
+
+    // Tampered token rejected
+    const tamperedToken = `${token.slice(0, -2)}aa`;
+    await request(app.getHttpServer())
+      .get(`/api/v1/public/receipts/${tamperedToken}`)
+      .expect(404);
+
+    const listLinksRes = await request(app.getHttpServer())
+      .get(`/api/v1/sales/${primarySaleId}/receipt-links`)
+      .set('Authorization', cashierToken);
+    expect(listLinksRes.status).toBe(200);
+    expect(listLinksRes.body.data.some((l: any) => l.id === linkId && l.isActive)).toBe(true);
+
+    // Revoke link -> public endpoint rejects
+    await request(app.getHttpServer())
+      .post(`/api/v1/sales/${primarySaleId}/receipt-links/${linkId}/revoke`)
+      .set('Authorization', cashierToken)
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/public/receipts/${token}`)
+      .expect(404);
 
     // A4 PDF Invoice
     const pdfRes = await request(app.getHttpServer())
@@ -732,6 +775,13 @@ describe('Sales Engine, Concurrency, Returns, Voids & Shifts (e2e)', () => {
         .post(`/api/v1/sales/${primarySaleId}/void`)
         .set(harness.beta.authHeaders)
         .send({ reason: 'Cross tenant', managerPin }),
+      request(app.getHttpServer())
+        .get(`/api/v1/sales/${primarySaleId}/receipt-links`)
+        .set(harness.beta.authHeaders),
+      request(app.getHttpServer())
+        .post(`/api/v1/sales/${primarySaleId}/receipt-link`)
+        .set(harness.beta.authHeaders)
+        .send({ expiresInDays: 7 }),
     ];
 
     const betaResponses = await Promise.all(betaChecks);

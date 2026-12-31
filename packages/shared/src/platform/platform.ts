@@ -119,6 +119,7 @@ export type TriggerJobInput = z.infer<typeof triggerJobSchema>;
 export const NotificationChannel = {
   EMAIL: 'EMAIL',
   SMS: 'SMS',
+  WHATSAPP: 'WHATSAPP',
 } as const;
 
 export type NotificationChannel =
@@ -134,7 +135,9 @@ export type NotificationStatus =
   (typeof NotificationStatus)[keyof typeof NotificationStatus];
 
 export const notificationLogsQuerySchema = offsetPaginationSchema.extend({
-  channel: z.enum([NotificationChannel.EMAIL, NotificationChannel.SMS]).optional(),
+  channel: z
+    .enum([NotificationChannel.EMAIL, NotificationChannel.SMS, NotificationChannel.WHATSAPP])
+    .optional(),
   type: z.string().trim().max(64).optional(),
 });
 

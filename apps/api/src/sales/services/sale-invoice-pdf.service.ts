@@ -50,6 +50,11 @@ export interface SaleDocumentData {
     amountPaisa: number;
     referenceNumber: string | null;
   }>;
+  digitalReceipt?: {
+    url: string;
+    qrSvg: string;
+    expiresAt: Date;
+  };
 }
 
 @Injectable()
@@ -126,6 +131,19 @@ export class SaleInvoicePdfService {
       padding: 3px;
       margin: 6px 0;
     }
+    .qr-section {
+      text-align: center;
+      margin-top: 8px;
+    }
+    .qr-label {
+      font-size: 9px;
+      margin-bottom: 4px;
+    }
+    .qr-section svg {
+      display: inline-block;
+      max-width: 112px;
+      height: auto;
+    }
     .footer { text-align: center; font-size: 10px; margin-top: 8px; }
   </style>
 </head>
@@ -171,6 +189,16 @@ export class SaleInvoicePdfService {
     ${data.sale.duePaisa > 0 ? `<tr class="bold"><td>Due Balance</td><td class="right">${this.escapeHtml(fmt(data.sale.duePaisa))}</td></tr>` : ''}
   </table>
   <div class="divider"></div>
+  ${
+    data.digitalReceipt
+      ? `<div class="qr-section">
+    <div class="qr-label">Scan for digital receipt &amp; feedback</div>
+    ${data.digitalReceipt.qrSvg}
+    <div class="qr-label">Valid until ${this.escapeHtml(data.digitalReceipt.expiresAt.toISOString().slice(0, 10))}</div>
+  </div>
+  <div class="divider"></div>`
+      : ''
+  }
   <div class="footer">Thank you for shopping with us!</div>
 </body>
 </html>`;

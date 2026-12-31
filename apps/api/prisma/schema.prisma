@@ -170,6 +170,7 @@ model Tenant {
   shipment_events       ShipmentEvent[]
   cod_remittances       CodRemittance[]
   cod_remittance_items  CodRemittanceItem[]
+  digital_receipt_tokens DigitalReceiptToken[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -1119,6 +1120,7 @@ model Sale {
   warranty_claims      WarrantyClaim[]
   online_orders        OnlineOrder[]
   shipments            Shipment[]
+  digital_receipt_tokens DigitalReceiptToken[]
 
   @@unique([tenant_id, branch_id, invoice_number])
   @@unique([tenant_id, idempotency_key])
@@ -1446,6 +1448,7 @@ model ReportExport {
 enum NotificationChannel {
   EMAIL
   SMS
+  WHATSAPP
 }
 
 enum NotificationStatus {
@@ -3087,4 +3090,23 @@ model CodRemittanceItem {
   @@index([tenant_id, remittance_id])
   @@index([tenant_id, shipment_id])
   @@map("cod_remittance_items")
+}
+
+model DigitalReceiptToken {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenant_id        String    @db.Uuid
+  tenant           Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  sale_id          String    @db.Uuid
+  sale             Sale      @relation(fields: [sale_id], references: [id], onDelete: Cascade)
+  token_id         String    @unique @db.VarChar(64)
+  expires_at       DateTime  @db.Timestamptz
+  revoked_at       DateTime? @db.Timestamptz
+  revoked_by       String?   @db.Uuid
+  created_by       String?   @db.Uuid
+  last_accessed_at DateTime? @db.Timestamptz
+  created_at       DateTime  @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, sale_id])
+  @@index([tenant_id, expires_at])
+  @@map("digital_receipt_tokens")
 }
