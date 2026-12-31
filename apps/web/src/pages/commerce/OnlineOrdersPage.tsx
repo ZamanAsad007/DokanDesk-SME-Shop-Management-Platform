@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  MessageSquare,
   Pencil,
   Plus,
   QrCode,
@@ -228,6 +229,19 @@ export function OnlineOrdersPage() {
       invalidateOrders();
     },
     onError: (err) => toast.error(formatApiError(err, 'Failed to update order')),
+  });
+
+  const notifyOrderMutation = useMutation({
+    mutationFn: (payload: { id: string; channel: 'SMS' | 'WHATSAPP' }) =>
+      commerceApi.notifyOrder(payload.id, { channel: payload.channel }),
+    onSuccess: (res, vars) => {
+      if (res.skipped) {
+        toast.warning(`Skipped (${res.reason}): customer opted out of ${vars.channel}`);
+      } else {
+        toast.success(`Order status update sent via ${vars.channel}`);
+      }
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to send order update')),
   });
 
   const confirmMutation = useMutation({
@@ -511,6 +525,20 @@ export function OnlineOrdersPage() {
                           >
                             <Truck className="h-3.5 w-3.5" />
                             Ship
+                          </Button>
+                        ) : null}
+                        {canManage ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={notifyOrderMutation.isPending}
+                            onClick={() =>
+                              notifyOrderMutation.mutate({ id: order.id, channel: 'WHATSAPP' })
+                            }
+                            title="Send status update via WhatsApp"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            Notify
                           </Button>
                         ) : null}
                         {canEdit ? (

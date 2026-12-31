@@ -308,6 +308,9 @@ export interface Customer {
   credit_limit_paisa: number | null;
   opening_due_paisa: number;
   current_due_paisa: number;
+  sms_opt_out?: boolean;
+  whatsapp_opt_out?: boolean;
+  opt_out_updated_at?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -2750,4 +2753,229 @@ export interface CodRemittanceRecord {
     net_paisa: number;
     shipment?: { id: string; shipment_number: string; tracking_code: string };
   }>;
+}
+
+// ================= PHASE 30: CUSTOMER-FACING FEATURES & MESSAGING =================
+
+export interface DigitalReceiptLinkRecord {
+  id: string;
+  saleId: string;
+  isActive: boolean;
+  expiresAt: string;
+  revokedAt: string | null;
+  lastAccessedAt: string | null;
+  createdAt: string;
+  token?: string;
+  url?: string;
+  qrSvg?: string;
+}
+
+export interface ReceiptFeedbackRecord {
+  id: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface PublicDigitalReceipt {
+  shop: {
+    name: string;
+    slug: string;
+    currency: string;
+  };
+  branch: {
+    name: string;
+    code: string;
+    address: string | null;
+    phone: string | null;
+  };
+  invoice: {
+    invoiceNumber: string;
+    status: string;
+    createdAt: string;
+    cashierName: string;
+    customerName: string;
+    maskedCustomerPhone: string | null;
+    subtotalPaisa: number;
+    discountPaisa: number;
+    vatPaisa: number;
+    deliveryChargePaisa: number;
+    totalPaisa: number;
+    paidPaisa: number;
+    duePaisa: number;
+    changePaisa: number;
+    notes: string | null;
+    items: Array<{
+      productName: string;
+      sku: string;
+      quantity: number;
+      unitPricePaisa: number;
+      discountPaisa: number;
+      vatRatePercent: number;
+      vatPaisa: number;
+      totalPaisa: number;
+      serialNumbers: string[];
+    }>;
+    payments: Array<{
+      method: string;
+      amountPaisa: number;
+      referenceNumber: string | null;
+    }>;
+  };
+  link: {
+    expiresAt: string;
+  };
+  feedback: ReceiptFeedbackRecord | null;
+}
+
+export interface StatementLinkRecord {
+  id: string;
+  customerId: string;
+  isActive: boolean;
+  expiresAt: string;
+  revokedAt: string | null;
+  lastAccessedAt: string | null;
+  createdAt: string;
+  token?: string;
+  url?: string;
+  qrSvg?: string;
+}
+
+export interface PendingDueCollectionRecord {
+  id: string;
+  referenceCode: string;
+  customerId?: string;
+  customer?: {
+    id: string;
+    name: string;
+    phone: string | null;
+    current_due_paisa: number;
+  };
+  branch?: { id: string; name: string; code: string } | null;
+  amountPaisa: number;
+  paymentMethod: 'MOBILE_MONEY' | 'BANK' | 'CARD';
+  providerName: string | null;
+  payerReference: string | null;
+  notes?: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  customerPaymentId?: string | null;
+  reviewedAt: string | null;
+  reviewNotes: string | null;
+  createdAt: string;
+}
+
+export interface PublicCustomerStatement {
+  shop: {
+    name: string;
+    slug: string;
+    currency: string;
+  };
+  customer: {
+    name: string;
+    maskedPhone: string | null;
+    currentDuePaisa: number;
+    creditLimitPaisa: number | null;
+    smsOptOut: boolean;
+    whatsappOptOut: boolean;
+  };
+  period: {
+    startDate: string | null;
+    endDate: string | null;
+  };
+  summary: {
+    openingBalancePaisa: number;
+    totalChargesPaisa: number;
+    totalCreditsPaisa: number;
+    closingBalancePaisa: number;
+  };
+  aging: CustomerStatementData['aging'];
+  entries: CustomerStatementData['entries'];
+  pendingCollections: PendingDueCollectionRecord[];
+  link: {
+    expiresAt: string;
+  };
+}
+
+export interface CustomerFeedbackItem {
+  id: string;
+  rating: number;
+  comment: string | null;
+  channel: string;
+  createdAt: string;
+  branch: { id: string; name: string; code: string };
+  cashier: { id: string; name: string } | null;
+  customer: { id: string; name: string } | null;
+  sale: {
+    id: string;
+    invoiceNumber: string;
+    totalPaisa: number;
+    createdAt: string;
+  };
+}
+
+export interface SatisfactionReportResponse {
+  totalResponses: number;
+  averageRating: number;
+  positiveCount: number;
+  neutralCount: number;
+  negativeCount: number;
+  positivePercent: number;
+  neutralPercent: number;
+  negativePercent: number;
+  distribution: Record<'1' | '2' | '3' | '4' | '5', number>;
+  byBranch: Array<{
+    branchId: string;
+    branchName: string;
+    count: number;
+    averageRating: number;
+  }>;
+  byCashier: Array<{
+    cashierId: string;
+    cashierName: string;
+    count: number;
+    averageRating: number;
+  }>;
+  trend: Array<{
+    date: string;
+    count: number;
+    averageRating: number;
+  }>;
+  recentComments: Array<{
+    id: string;
+    rating: number;
+    comment: string | null;
+    createdAt: string;
+    invoiceNumber: string;
+    branchName: string;
+    cashierName: string | null;
+    customerName: string;
+  }>;
+}
+
+export interface MessagingProviderRecord {
+  code: string;
+  channel: 'SMS' | 'WHATSAPP';
+  displayName: string;
+  isMock: boolean;
+}
+
+export interface MessagingOptOutRecord {
+  id: string;
+  channel: 'SMS' | 'WHATSAPP';
+  customerId: string | null;
+  customerName: string | null;
+  phoneMasked: string;
+  reason: string | null;
+  source: string;
+  isActive: boolean;
+  optedOutAt: string;
+  optedInAt: string | null;
+}
+
+export interface MessageDispatchResult {
+  skipped: boolean;
+  reason: string | null;
+  log: NotificationLogItem;
+  receiptUrl?: string;
+  statementUrl?: string | null;
 }

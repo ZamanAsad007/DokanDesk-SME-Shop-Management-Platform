@@ -226,6 +226,20 @@ export const NAV_GROUPS: NavGroup[] = [
         anyPermission: [Permission.CUSTOMERS_VIEW],
       },
       {
+        label: 'Pending Due Payments',
+        labelKey: 'nav.items.pendingCollections',
+        to: '/customers/pending-collections',
+        icon: ClipboardCheck,
+        anyPermission: [Permission.CUSTOMERS_VIEW, Permission.DUES_COLLECT],
+      },
+      {
+        label: 'Satisfaction Report',
+        labelKey: 'nav.items.customerSatisfaction',
+        to: '/customers/satisfaction',
+        icon: Sparkles,
+        anyPermission: [Permission.CUSTOMERS_VIEW, Permission.REPORTS_ALL],
+      },
+      {
         label: 'Customer Groups',
         labelKey: 'nav.items.customerGroups',
         to: '/b2b/customer-groups',

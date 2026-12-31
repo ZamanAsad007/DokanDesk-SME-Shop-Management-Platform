@@ -5,6 +5,7 @@ import { JobType, NotificationChannel, Permission, ReconciliationStatus } from '
 import {
   Activity,
   Bell,
+  BellOff,
   CheckCircle2,
   Mail,
   MessageSquare,
@@ -21,6 +22,8 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -46,6 +49,9 @@ export function JobsAndNotificationsPage() {
   const canManage = hasPermission(Permission.SETTINGS_MANAGE);
 
   const [channelFilter, setChannelFilter] = useState<'ALL' | NotificationChannel>('ALL');
+  const [optOutChannel, setOptOutChannel] = useState<'SMS' | 'WHATSAPP'>('SMS');
+  const [optOutPhone, setOptOutPhone] = useState('');
+  const [optOutReason, setOptOutReason] = useState('');
 
   const reconciliationsQuery = useQuery({
     queryKey: ['jobs', 'reconciliations'],
@@ -60,6 +66,43 @@ export function JobsAndNotificationsPage() {
         page: 1,
         limit: 30,
       }),
+  });
+
+  const providersQuery = useQuery({
+    queryKey: ['notifications', 'providers'],
+    queryFn: () => notificationsApi.listProviders(),
+  });
+
+  const optOutsQuery = useQuery({
+    queryKey: ['notifications', 'opt-outs'],
+    queryFn: () => notificationsApi.listOptOuts({ activeOnly: true, page: 1, limit: 50 }),
+  });
+
+  const recordOptOutMutation = useMutation({
+    mutationFn: () => {
+      if (!optOutPhone.trim()) throw new Error('Phone number is required');
+      return notificationsApi.recordOptOut({
+        channel: optOutChannel,
+        phone: optOutPhone.trim(),
+        reason: optOutReason.trim() || undefined,
+      });
+    },
+    onSuccess: () => {
+      toast.success('Messaging opt-out recorded');
+      setOptOutPhone('');
+      setOptOutReason('');
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'opt-outs'] });
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to record opt-out')),
+  });
+
+  const optInMutation = useMutation({
+    mutationFn: (optOutId: string) => notificationsApi.optIn(optOutId),
+    onSuccess: () => {
+      toast.success('Recipient opted back into notifications');
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'opt-outs'] });
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to opt back in')),
   });
 
   const runJobMutation = useMutation({
@@ -194,6 +237,7 @@ export function JobsAndNotificationsPage() {
           <TabsTrigger value="notifications">
             {t('jobs.notificationsTab', 'Notification Logs')}
           </TabsTrigger>
+          <TabsTrigger value="messaging">Messaging &amp; Opt-Outs</TabsTrigger>
         </TabsList>
 
         <TabsContent value="reconciliations">
@@ -306,6 +350,7 @@ export function JobsAndNotificationsPage() {
                   <SelectItem value="ALL">All Channels</SelectItem>
                   <SelectItem value={NotificationChannel.EMAIL}>Email</SelectItem>
                   <SelectItem value={NotificationChannel.SMS}>SMS</SelectItem>
+                  <SelectItem value={NotificationChannel.WHATSAPP}>WhatsApp</SelectItem>
                 </SelectContent>
               </Select>
             </CardHeader>
@@ -348,9 +393,145 @@ export function JobsAndNotificationsPage() {
                           {log.subject || log.body}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={log.status === 'SENT' ? 'default' : 'destructive'}>
+                          <Badge
+                            variant={
+                              log.status === 'SENT'
+                                ? 'default'
+                                : log.status === 'SKIPPED'
+                                  ? 'secondary'
+                                  : 'destructive'
+                            }
+                          >
                             {log.status}
                           </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="messaging" className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            {(providersQuery.data ?? []).map((provider) => (
+              <Card key={provider.code}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center justify-between text-sm">
+                    <span>{provider.displayName}</span>
+                    <Badge variant="outline">{provider.channel}</Badge>
+                  </CardTitle>
+                  <CardDescription className="font-mono text-xs">{provider.code}</CardDescription>
+                </CardHeader>
+                <CardContent className="text-xs text-muted-foreground">
+                  {provider.isMock ? 'Mock Sandbox Gateway (safe for testing)' : 'Live Provider'}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          {canManage ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Add Phone Opt-Out</CardTitle>
+                <CardDescription>
+                  Skipped recipients will never be sent SMS or WhatsApp alerts and are logged as
+                  SKIPPED.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form
+                  className="grid gap-3 sm:grid-cols-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    recordOptOutMutation.mutate();
+                  }}
+                >
+                  <div>
+                    <Label className="sr-only">Channel</Label>
+                    <Select
+                      value={optOutChannel}
+                      onValueChange={(v) => setOptOutChannel(v as 'SMS' | 'WHATSAPP')}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="SMS">SMS</SelectItem>
+                        <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Input
+                    placeholder="Phone number (+88017...)"
+                    value={optOutPhone}
+                    onChange={(e) => setOptOutPhone(e.target.value)}
+                  />
+                  <Input
+                    placeholder="Reason (optional)"
+                    value={optOutReason}
+                    onChange={(e) => setOptOutReason(e.target.value)}
+                  />
+                  <Button type="submit" disabled={recordOptOutMutation.isPending}>
+                    <BellOff className="h-3.5 w-3.5" />
+                    Record Opt-Out
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Active Messaging Opt-Outs</CardTitle>
+              <CardDescription>
+                Phone numbers are masked; opt-outs apply across receipts, reminders, and order
+                updates.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              {(optOutsQuery.data?.items ?? []).length === 0 ? (
+                <EmptyState
+                  icon={BellOff}
+                  title="No active opt-outs"
+                  description="Customers who opt out from SMS or WhatsApp notifications appear here."
+                />
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Channel</TableHead>
+                      <TableHead>Recipient</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Source / Reason</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(optOutsQuery.data?.items ?? []).map((opt) => (
+                      <TableRow key={opt.id}>
+                        <TableCell>
+                          <Badge variant="outline">{opt.channel}</Badge>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">{opt.phoneMasked}</TableCell>
+                        <TableCell className="text-sm">{opt.customerName || '-'}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {opt.source}
+                          {opt.reason ? ` · ${opt.reason}` : ''}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {canManage ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={optInMutation.isPending}
+                              onClick={() => optInMutation.mutate(opt.id)}
+                            >
+                              Opt Back In
+                            </Button>
+                          ) : null}
                         </TableCell>
                       </TableRow>
                     ))}

@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Permission, toPaisa } from '@dokandesk/shared';
-import { ArrowLeft, Download, HandCoins, Plus } from 'lucide-react';
+import { ArrowLeft, Copy, Download, HandCoins, Link2, Plus, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { customersApi } from '@/lib/endpoints';
 import { formatApiError } from '@/lib/api-client';
 import { formatDate, formatDateTime, triggerBlobDownload } from '@/lib/utils';
+import { QrCodeSvg } from '@/components/shared/QrCodeSvg';
 import { PageHeader } from '@/components/shared/page-header';
 import { TableSkeleton } from '@/components/shared/table-skeleton';
 import { PaginationControls } from '@/components/shared/pagination-controls';
@@ -64,6 +65,10 @@ export function CustomerDetailPage() {
   const [adjAmount, setAdjAmount] = useState('');
   const [adjNotes, setAdjNotes] = useState('');
 
+  const [portalOpen, setPortalOpen] = useState(false);
+  const [generatedStatementUrl, setGeneratedStatementUrl] = useState('');
+  const [reminderChannel, setReminderChannel] = useState<'SMS' | 'WHATSAPP'>('SMS');
+
   const customerQuery = useQuery({
     queryKey: ['customers', 'detail', id],
     queryFn: () => customersApi.getById(id),
@@ -101,6 +106,50 @@ export function CustomerDetailPage() {
         endDate: endDate || undefined,
       }),
     enabled: Boolean(id),
+  });
+
+  const statementLinksQuery = useQuery({
+    queryKey: ['customers', 'statement-links', id],
+    queryFn: () => customersApi.listStatementLinks(id),
+    enabled: portalOpen && Boolean(id),
+  });
+
+  const createStatementLinkMutation = useMutation({
+    mutationFn: () => customersApi.createStatementLink(id, 30),
+    onSuccess: (created) => {
+      if (created.url) setGeneratedStatementUrl(created.url);
+      toast.success('Signed e-statement link generated');
+      queryClient.invalidateQueries({ queryKey: ['customers', 'statement-links', id] });
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to generate e-statement link')),
+  });
+
+  const revokeStatementLinkMutation = useMutation({
+    mutationFn: (linkId: string) => customersApi.revokeStatementLink(id, linkId),
+    onSuccess: () => {
+      setGeneratedStatementUrl('');
+      toast.success('E-statement link revoked');
+      queryClient.invalidateQueries({ queryKey: ['customers', 'statement-links', id] });
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to revoke link')),
+  });
+
+  const sendReminderMutation = useMutation({
+    mutationFn: () =>
+      customersApi.sendDueReminder(id, {
+        channel: reminderChannel,
+        includeStatementLink: true,
+      }),
+    onSuccess: (res) => {
+      if (res.statementUrl) setGeneratedStatementUrl(res.statementUrl);
+      if (res.skipped) {
+        toast.warning(`Skipped (${res.reason}): customer opted out of ${reminderChannel}`);
+      } else {
+        toast.success(`Due reminder with e-statement link sent via ${reminderChannel}`);
+      }
+      queryClient.invalidateQueries({ queryKey: ['customers', 'statement-links', id] });
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to send reminder')),
   });
 
   const adjustMutation = useMutation({
@@ -195,6 +244,14 @@ export function CustomerDetailPage() {
         }
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPortalOpen(true)}
+            >
+              <Link2 className="h-4 w-4" />
+              E-Statement &amp; Remind
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -611,6 +668,117 @@ export function CustomerDetailPage() {
         open={collectOpen}
         onOpenChange={setCollectOpen}
       />
+
+      <Dialog open={portalOpen} onOpenChange={setPortalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Customer E-Statement Link &amp; Reminder</DialogTitle>
+            <DialogDescription>
+              Share a signed e-statement link where the customer can view dues, submit a Pay My Due
+              request, or manage SMS/WhatsApp preferences.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={createStatementLinkMutation.isPending}
+                onClick={() => createStatementLinkMutation.mutate()}
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                {createStatementLinkMutation.isPending ? 'Generating...' : 'Generate E-Statement Link'}
+              </Button>
+              {canCollect && customer.phone ? (
+                <div className="flex items-center gap-2">
+                  <Select
+                    value={reminderChannel}
+                    onValueChange={(v) => setReminderChannel(v as 'SMS' | 'WHATSAPP')}
+                  >
+                    <SelectTrigger className="h-8 w-28 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="SMS">SMS</SelectItem>
+                      <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={sendReminderMutation.isPending}
+                    onClick={() => sendReminderMutation.mutate()}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Send Reminder
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+
+            {generatedStatementUrl ? (
+              <div className="flex flex-col items-center gap-3 rounded-lg border bg-muted/20 p-4">
+                <QrCodeSvg value={generatedStatementUrl} size={150} showDownload={false} />
+                <div className="flex w-full items-center gap-2">
+                  <Input readOnly value={generatedStatementUrl} className="font-mono text-xs" />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(generatedStatementUrl);
+                      toast.success('E-statement link copied');
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                Issued E-Statement Links
+              </Label>
+              {(statementLinksQuery.data ?? []).length === 0 ? (
+                <p className="text-xs text-muted-foreground">No links issued yet.</p>
+              ) : (
+                <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                  {(statementLinksQuery.data ?? []).map((link) => (
+                    <div
+                      key={link.id}
+                      className="flex items-center justify-between rounded border px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-medium">
+                          {link.isActive ? 'Active' : link.revokedAt ? 'Revoked' : 'Expired'}
+                        </span>
+                        <span className="ml-2 text-muted-foreground">
+                          Expires {formatDate(link.expiresAt)}
+                        </span>
+                      </div>
+                      {link.isActive && canManage ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-destructive"
+                          disabled={revokeStatementLinkMutation.isPending}
+                          onClick={() => revokeStatementLinkMutation.mutate(link.id)}
+                        >
+                          Revoke
+                        </Button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

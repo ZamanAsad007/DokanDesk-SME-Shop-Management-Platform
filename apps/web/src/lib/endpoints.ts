@@ -580,6 +580,79 @@ export const customersApi = {
 
   downloadStatementPdf: (id: string, query: { startDate?: string; endDate?: string } = {}) =>
     apiDownloadBlob(`/customers/${id}/statement/pdf`, { query }),
+
+  createStatementLink: (id: string, expiresInDays = 30) =>
+    apiRequest<import('./types').StatementLinkRecord>(`/customers/${id}/statement-link`, {
+      method: 'POST',
+      body: { expiresInDays },
+    }),
+
+  listStatementLinks: (id: string) =>
+    apiRequest<import('./types').StatementLinkRecord[]>(`/customers/${id}/statement-links`),
+
+  revokeStatementLink: (customerId: string, linkId: string) =>
+    apiRequest<{ revoked: boolean; id: string }>(
+      `/customers/${customerId}/statement-links/${linkId}/revoke`,
+      { method: 'POST' },
+    ),
+
+  sendDueReminder: (
+    id: string,
+    data: { channel: 'SMS' | 'WHATSAPP'; includeStatementLink?: boolean; expiresInDays?: number },
+  ) =>
+    apiRequest<import('./types').MessageDispatchResult>(`/customers/${id}/send-reminder`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  listFeedback: (
+    query: {
+      branchId?: string;
+      cashierId?: string;
+      rating?: number;
+      startDate?: string;
+      endDate?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<import('./types').CustomerFeedbackItem[]>('/customers/feedback', { query }),
+
+  getSatisfactionReport: (
+    query: { branchId?: string; startDate?: string; endDate?: string } = {},
+  ) =>
+    apiRequest<import('./types').SatisfactionReportResponse>('/customers/feedback/report', {
+      query,
+    }),
+
+  listPendingCollections: (
+    query: {
+      status?: 'PENDING' | 'APPROVED' | 'REJECTED';
+      customerId?: string;
+      branchId?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequestPaginated<import('./types').PendingDueCollectionRecord[]>(
+      '/customers/pending-collections',
+      { query },
+    ),
+
+  approvePendingCollection: (
+    requestId: string,
+    data: { branchId?: string; reviewNotes?: string } = {},
+  ) =>
+    apiRequest<Record<string, unknown>>(
+      `/customers/pending-collections/${requestId}/approve`,
+      { method: 'POST', body: data },
+    ),
+
+  rejectPendingCollection: (requestId: string, reviewNotes: string) =>
+    apiRequest<Record<string, unknown>>(
+      `/customers/pending-collections/${requestId}/reject`,
+      { method: 'POST', body: { reviewNotes } },
+    ),
 };
 
 export const purchasingApi = {
@@ -737,6 +810,30 @@ export const salesApi = {
 
   getShiftZReport: (shiftId: string) =>
     apiRequest<ShiftZReport>(`/sales/shifts/${shiftId}/z-report`),
+
+  createDigitalReceiptLink: (id: string, expiresInDays = 30) =>
+    apiRequest<import('./types').DigitalReceiptLinkRecord>(`/sales/${id}/receipt-link`, {
+      method: 'POST',
+      body: { expiresInDays },
+    }),
+
+  listDigitalReceiptLinks: (id: string) =>
+    apiRequest<import('./types').DigitalReceiptLinkRecord[]>(`/sales/${id}/receipt-links`),
+
+  revokeDigitalReceiptLink: (saleId: string, linkId: string) =>
+    apiRequest<{ revoked: boolean; id: string }>(
+      `/sales/${saleId}/receipt-links/${linkId}/revoke`,
+      { method: 'POST' },
+    ),
+
+  sendDigitalReceipt: (
+    saleId: string,
+    data: { channel: 'SMS' | 'WHATSAPP'; recipientPhone?: string; expiresInDays?: number },
+  ) =>
+    apiRequest<import('./types').MessageDispatchResult>(`/sales/${saleId}/send-receipt`, {
+      method: 'POST',
+      body: data,
+    }),
 };
 
 export const accountsApi = {
@@ -948,6 +1045,9 @@ export const reportsApi = {
   getPayrollSummary: (query: { year?: number; month?: number; branchId?: string } = {}) =>
     apiRequest<PayrollSummaryReportResponse>('/reports/hr/payroll-summary', { query }),
 
+  getSatisfaction: (query: { branchId?: string; startDate?: string; endDate?: string } = {}) =>
+    apiRequest<import('./types').SatisfactionReportResponse>('/reports/satisfaction', { query }),
+
   createExport: (data: CreateReportExportInput) =>
     apiRequest<ReportExportRecord>('/reports/exports', { method: 'POST', body: data }),
 
@@ -998,6 +1098,9 @@ export const jobsApi = {
 };
 
 export const notificationsApi = {
+  listProviders: () =>
+    apiRequest<import('./types').MessagingProviderRecord[]>('/notifications/providers'),
+
   listLogs: (
     query: {
       channel?: NotificationChannel;
@@ -1008,6 +1111,36 @@ export const notificationsApi = {
   ) =>
     apiRequest<{ items: NotificationLogItem[]; meta: PaginationMeta }>('/notifications/logs', {
       query,
+    }),
+
+  listOptOuts: (
+    query: {
+      channel?: 'SMS' | 'WHATSAPP';
+      search?: string;
+      activeOnly?: boolean;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: import('./types').MessagingOptOutRecord[]; meta: PaginationMeta }>(
+      '/notifications/opt-outs',
+      { query },
+    ),
+
+  recordOptOut: (data: {
+    channel: 'SMS' | 'WHATSAPP';
+    customerId?: string;
+    phone?: string;
+    reason?: string;
+  }) =>
+    apiRequest<import('./types').MessagingOptOutRecord>('/notifications/opt-outs', {
+      method: 'POST',
+      body: data,
+    }),
+
+  optIn: (optOutId: string) =>
+    apiRequest<import('./types').MessagingOptOutRecord>(`/notifications/opt-outs/${optOutId}/opt-in`, {
+      method: 'POST',
     }),
 };
 
@@ -1833,6 +1966,15 @@ export const commerceApi = {
       body: { reason },
     }),
 
+  notifyOrder: (
+    id: string,
+    data: { channel: 'SMS' | 'WHATSAPP'; customMessage?: string },
+  ) =>
+    apiRequest<import('./types').MessageDispatchResult>(`/commerce/orders/${id}/notify`, {
+      method: 'POST',
+      body: data,
+    }),
+
   convertOrderToInvoice: (
     id: string,
     data: {
@@ -1959,4 +2101,48 @@ export const commerceApi = {
       `/commerce/shipments/${shipmentId}/dispute/resolve`,
       { method: 'POST', body: data },
     ),
+};
+
+export const customerPortalApi = {
+  getPublicReceipt: (token: string) =>
+    apiRequest<import('./types').PublicDigitalReceipt>(`/public/receipts/${token}`),
+
+  submitReceiptFeedback: (token: string, data: { rating: number; comment?: string | null }) =>
+    apiRequest<import('./types').ReceiptFeedbackRecord>(`/public/receipts/${token}/feedback`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  getPublicStatement: (
+    token: string,
+    query: { startDate?: string; endDate?: string } = {},
+  ) =>
+    apiRequest<import('./types').PublicCustomerStatement>(`/public/statements/${token}`, {
+      query,
+    }),
+
+  submitPublicPayDue: (
+    token: string,
+    data: {
+      amountPaisa: number;
+      paymentMethod: 'MOBILE_MONEY' | 'BANK' | 'CARD';
+      providerName?: string;
+      payerReference?: string;
+      notes?: string;
+      website?: string;
+    },
+  ) =>
+    apiRequest<import('./types').PendingDueCollectionRecord>(
+      `/public/statements/${token}/pay-due`,
+      { method: 'POST', body: data },
+    ),
+
+  togglePublicOptOut: (
+    token: string,
+    data: { channel: 'SMS' | 'WHATSAPP'; optedOut: boolean; reason?: string },
+  ) =>
+    apiRequest<Record<string, unknown>>(`/public/statements/${token}/opt-out`, {
+      method: 'POST',
+      body: data,
+    }),
 };

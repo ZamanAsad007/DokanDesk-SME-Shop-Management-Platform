@@ -34,6 +34,8 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('COD Reconciliation');
     expect(labels).toContain('Customers');
     expect(labels).toContain('Due Aging');
+    expect(labels).toContain('Pending Due Payments');
+    expect(labels).toContain('Satisfaction Report');
     expect(labels).toContain('Suppliers & Payables');
     expect(labels).toContain('Purchase Invoices');
     expect(labels).toContain('Products');
@@ -119,6 +121,8 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Purchase Invoices');
     expect(labels).toContain('Customers');
     expect(labels).toContain('Due Aging');
+    expect(labels).toContain('Pending Due Payments');
+    expect(labels).toContain('Satisfaction Report');
     expect(labels).not.toContain('POS Terminal');
     expect(labels).not.toContain('Shifts & Register');
   });
