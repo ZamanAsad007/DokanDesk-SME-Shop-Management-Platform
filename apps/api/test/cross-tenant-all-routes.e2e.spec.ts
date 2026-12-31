@@ -605,6 +605,7 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/customers/${alphaIds.customerId}/aging`,
       `/api/v1/customers/${alphaIds.customerId}/statement`,
       `/api/v1/customers/${alphaIds.customerId}/statement/pdf`,
+      `/api/v1/customers/${alphaIds.customerId}/statement-links`,
     ];
     for (const url of custRoutes) {
       const res = await request(server).get(url).set(beta);
@@ -733,6 +734,12 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/platform/audit-logs',
       '/api/v1/jobs/reconciliations',
       '/api/v1/notifications/logs',
+      '/api/v1/notifications/providers',
+      '/api/v1/notifications/opt-outs',
+      '/api/v1/customers/feedback',
+      '/api/v1/customers/feedback/report',
+      '/api/v1/customers/pending-collections',
+      '/api/v1/reports/satisfaction',
     ];
     for (const url of reportRoutes) {
       const res = await request(server).get(url).set(beta);

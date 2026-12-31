@@ -55,6 +55,8 @@ export const enTranslations = {
       codReconciliation: 'COD Reconciliation',
       customers: 'Customers',
       dueAging: 'Due Aging',
+      pendingCollections: 'Pending Due Payments',
+      customerSatisfaction: 'Satisfaction Report',
       customerGroups: 'Customer Groups',
       quotations: 'Quotations',
       salesOrders: 'Sales Orders',

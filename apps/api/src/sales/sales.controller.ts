@@ -47,7 +47,13 @@ import { CurrentTenant } from '../auth/decorators/current-tenant.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import { Permission } from '@dokandesk/shared';
+import {
+  Permission,
+  createPublicLinkSchema,
+  sendReceiptMessageSchema,
+  type CreatePublicLinkInput,
+  type SendReceiptMessageInput,
+} from '@dokandesk/shared';
 
 @ApiTags('Sales')
 @ApiBearerAuth('JWT-auth')
@@ -253,5 +259,53 @@ export class SalesController {
     @Body(new ZodValidationPipe(voidSaleSchema)) dto: VoidSaleDto,
   ) {
     return this.salesService.voidSale(tenantId, user, id, dto);
+  }
+
+  // ================= 4. DIGITAL RECEIPT LINKS =================
+
+  @Post(':id/receipt-link')
+  @RequirePermissions(Permission.SALES_CREATE)
+  @ApiOperation({ summary: 'Generate a signed, expiring, revocable digital receipt link' })
+  async createDigitalReceiptLink(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(createPublicLinkSchema)) dto: CreatePublicLinkInput,
+  ) {
+    return this.salesService.createDigitalReceiptLink(tenantId, user.sub, id, dto);
+  }
+
+  @Get(':id/receipt-links')
+  @RequirePermissions(Permission.SALES_VIEW)
+  @ApiOperation({ summary: 'List digital receipt links issued for a sale' })
+  async listDigitalReceiptLinks(
+    @CurrentTenant() tenantId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.salesService.listDigitalReceiptLinks(tenantId, id);
+  }
+
+  @Post(':id/receipt-links/:linkId/revoke')
+  @RequirePermissions(Permission.SALES_CREATE)
+  @ApiOperation({ summary: 'Revoke a digital receipt link' })
+  async revokeDigitalReceiptLink(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('linkId', ParseUUIDPipe) linkId: string,
+  ) {
+    return this.salesService.revokeDigitalReceiptLink(tenantId, user.sub, id, linkId);
+  }
+
+  @Post(':id/send-receipt')
+  @RequirePermissions(Permission.SALES_CREATE)
+  @ApiOperation({ summary: 'Send digital receipt link via SMS or WhatsApp (respects opt-out)' })
+  async sendDigitalReceiptMessage(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: AuthTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(sendReceiptMessageSchema)) dto: SendReceiptMessageInput,
+  ) {
+    return this.salesService.sendDigitalReceiptMessage(tenantId, user.sub, id, dto);
   }
 }

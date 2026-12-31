@@ -468,6 +468,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           tenantId: tenant.id,
           type: JobType.DUE_REMINDERS,
           recipientPhone: customer.phone,
+          customerId: customer.id,
           message,
           metadata: {
             customerId: customer.id,

@@ -52,7 +52,11 @@ import { CurrentTenant } from '../auth/decorators/current-tenant.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import { Permission } from '@dokandesk/shared';
+import {
+  Permission,
+  satisfactionReportQuerySchema,
+  type SatisfactionReportQueryInput,
+} from '@dokandesk/shared';
 
 @ApiTags('Reports & Dashboard')
 @ApiBearerAuth('JWT-auth')
@@ -276,6 +280,20 @@ export class ReportsController {
     query: PayrollSummaryReportQueryInput,
   ) {
     return this.reportsService.getPayrollSummary(tenantId, query);
+  }
+
+  @Get('satisfaction')
+  @RequireAnyPermissions(
+    Permission.REPORTS_ALL,
+    Permission.REPORTS_FINANCIAL,
+    Permission.REPORTS_OWN_SHIFT,
+  )
+  @ApiOperation({ summary: 'Post-purchase customer satisfaction report (ratings, breakdown, comments)' })
+  async getSatisfactionReport(
+    @CurrentTenant() tenantId: string,
+    @Query(new ZodValidationPipe(satisfactionReportQuerySchema)) query: SatisfactionReportQueryInput,
+  ) {
+    return this.reportsService.getSatisfactionReport(tenantId, query);
   }
 
   // ================= BACKGROUND REPORT EXPORTS (BULLMQ) =================

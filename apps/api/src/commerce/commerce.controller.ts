@@ -11,7 +11,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Permission } from '@dokandesk/shared';
+import {
+  Permission,
+  sendOrderUpdateMessageSchema,
+  type SendOrderUpdateMessageInput,
+} from '@dokandesk/shared';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RbacGuard } from '../auth/guards/rbac.guard.js';
 import { BranchAccessGuard } from '../auth/guards/branch-access.guard.js';
@@ -131,6 +135,17 @@ export class CommerceController {
     @Body(new ZodValidationPipe(cancelOnlineOrderSchema)) dto: CancelOnlineOrderInput,
   ) {
     return this.onlineOrdersService.cancelOnlineOrder(tenantId, user.sub, id, dto);
+  }
+
+  @Post('orders/:id/notify')
+  @RequirePermissions(Permission.COMMERCE_MANAGE)
+  @ApiOperation({ summary: 'Send online order status update via SMS or WhatsApp (respects opt-out)' })
+  async notifyOnlineOrder(
+    @CurrentTenant() tenantId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(sendOrderUpdateMessageSchema)) dto: SendOrderUpdateMessageInput,
+  ) {
+    return this.onlineOrdersService.sendOrderUpdateNotification(tenantId, id, dto);
   }
 
   @Post('orders/:id/convert-to-invoice')

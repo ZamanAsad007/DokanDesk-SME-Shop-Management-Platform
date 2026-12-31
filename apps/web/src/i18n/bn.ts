@@ -55,6 +55,8 @@ export const bnTranslations = {
       codReconciliation: 'সিওডি সমন্বয় (COD)',
       customers: 'ক্রেতারা',
       dueAging: 'বকেয়ার সময়কাল',
+      pendingCollections: 'অপেক্ষমাণ বাকি পরিশোধ',
+      customerSatisfaction: 'গ্রাহক সন্তুষ্টি রিপোর্ট',
       customerGroups: 'ক্রেতা গ্রুপসমূহ',
       quotations: 'কোটেশন',
       salesOrders: 'সেলস অর্ডার',

@@ -31,6 +31,10 @@ import { NewPurchaseInvoicePage } from '@/pages/purchasing/NewPurchaseInvoicePag
 import { CustomersPage } from '@/pages/customers/CustomersPage';
 import { CustomerDetailPage } from '@/pages/customers/CustomerDetailPage';
 import { CustomerAgingPage } from '@/pages/customers/CustomerAgingPage';
+import { PendingCollectionsPage } from '@/pages/customers/PendingCollectionsPage';
+import { SatisfactionReportPage } from '@/pages/customers/SatisfactionReportPage';
+import { PublicReceiptPage } from '@/pages/public/PublicReceiptPage';
+import { PublicStatementPage } from '@/pages/public/PublicStatementPage';
 import { SalesHistoryPage } from '@/pages/sales/SalesHistoryPage';
 import { SaleDetailPage } from '@/pages/sales/SaleDetailPage';
 import { ShiftsPage } from '@/pages/shifts/ShiftsPage';
@@ -81,6 +85,10 @@ export function AppRoutes() {
       <Route path="/quotes/public/:token" element={<PublicQuotationPage />} />
       <Route path="/shop/:slug" element={<PublicCatalogPage />} />
       <Route path="/shop/track/:token" element={<PublicOrderTrackPage />} />
+      <Route path="/r/:token" element={<PublicReceiptPage />} />
+      <Route path="/receipts/public/:token" element={<PublicReceiptPage />} />
+      <Route path="/s/:token" element={<PublicStatementPage />} />
+      <Route path="/statements/public/:token" element={<PublicStatementPage />} />
 
       <Route
         path="/pos"
@@ -271,6 +279,22 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.CUSTOMERS_VIEW]}>
               <CustomerAgingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/customers/pending-collections"
+          element={
+            <ProtectedRoute anyPermission={[Permission.CUSTOMERS_VIEW, Permission.DUES_COLLECT]}>
+              <PendingCollectionsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/customers/satisfaction"
+          element={
+            <ProtectedRoute anyPermission={[Permission.CUSTOMERS_VIEW, Permission.REPORTS_ALL]}>
+              <SatisfactionReportPage />
             </ProtectedRoute>
           }
         />

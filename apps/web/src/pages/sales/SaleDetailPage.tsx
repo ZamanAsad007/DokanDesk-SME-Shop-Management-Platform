@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Permission } from '@dokandesk/shared';
-import { ArrowLeft, Ban, Download, Printer, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Ban, Copy, Download, Link2, Printer, RotateCcw, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { salesApi } from '@/lib/endpoints';
 import { formatApiError } from '@/lib/api-client';
-import { formatDateTime, triggerBlobDownload } from '@/lib/utils';
+import { formatDate, formatDateTime, triggerBlobDownload } from '@/lib/utils';
+import { QrCodeSvg } from '@/components/shared/QrCodeSvg';
 import { PageHeader } from '@/components/shared/page-header';
 import { TableSkeleton } from '@/components/shared/table-skeleton';
 import { MoneyDisplay } from '@/components/shared/money-display';
@@ -64,10 +65,59 @@ export function SaleDetailPage() {
   const [voidReason, setVoidReason] = useState('');
   const [managerPin, setManagerPin] = useState('');
 
+  const [shareOpen, setShareOpen] = useState(false);
+  const [generatedReceiptUrl, setGeneratedReceiptUrl] = useState('');
+  const [sendChannel, setSendChannel] = useState<'SMS' | 'WHATSAPP'>('WHATSAPP');
+  const [sendPhone, setSendPhone] = useState('');
+
   const saleQuery = useQuery({
     queryKey: ['sales', 'detail', id],
     queryFn: () => salesApi.getSale(id),
     enabled: Boolean(id),
+  });
+
+  const receiptLinksQuery = useQuery({
+    queryKey: ['sales', 'receipt-links', id],
+    queryFn: () => salesApi.listDigitalReceiptLinks(id),
+    enabled: shareOpen && Boolean(id),
+  });
+
+  const createLinkMutation = useMutation({
+    mutationFn: () => salesApi.createDigitalReceiptLink(id, 30),
+    onSuccess: (created) => {
+      if (created.url) setGeneratedReceiptUrl(created.url);
+      toast.success('Signed digital receipt link generated');
+      queryClient.invalidateQueries({ queryKey: ['sales', 'receipt-links', id] });
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to create digital receipt link')),
+  });
+
+  const revokeLinkMutation = useMutation({
+    mutationFn: (linkId: string) => salesApi.revokeDigitalReceiptLink(id, linkId),
+    onSuccess: () => {
+      setGeneratedReceiptUrl('');
+      toast.success('Digital receipt link revoked');
+      queryClient.invalidateQueries({ queryKey: ['sales', 'receipt-links', id] });
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to revoke link')),
+  });
+
+  const sendReceiptMutation = useMutation({
+    mutationFn: () =>
+      salesApi.sendDigitalReceipt(id, {
+        channel: sendChannel,
+        recipientPhone: sendPhone.trim() || undefined,
+      }),
+    onSuccess: (res) => {
+      if (res.receiptUrl) setGeneratedReceiptUrl(res.receiptUrl);
+      if (res.skipped) {
+        toast.warning(`Skipped (${res.reason}): customer opted out of ${sendChannel}`);
+      } else {
+        toast.success(`Digital receipt sent via ${sendChannel}`);
+      }
+      queryClient.invalidateQueries({ queryKey: ['sales', 'receipt-links', id] });
+    },
+    onError: (err) => toast.error(formatApiError(err, 'Failed to send digital receipt')),
   });
 
   const receiptQuery = useQuery({
@@ -222,6 +272,17 @@ export function SaleDetailPage() {
         description={`${sale.branch.name} · Cashier: ${sale.cashier.name} · ${formatDateTime(sale.created_at)}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSendPhone(sale.customer?.phone ?? '');
+                setShareOpen(true);
+              }}
+            >
+              <Link2 className="h-4 w-4" />
+              Digital Receipt &amp; Send
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setReceiptOpen(true)}>
               <Printer className="h-4 w-4" />
               80mm Receipt
@@ -727,6 +788,128 @@ export function SaleDetailPage() {
               {voidMutation.isPending ? 'Voiding...' : 'Approve & Void'}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Digital Receipt Link & Messaging Dialog */}
+      <Dialog open={shareOpen} onOpenChange={setShareOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Digital Receipt Link &amp; Messaging</DialogTitle>
+            <DialogDescription>
+              Generate a signed, expiring, revocable public receipt link or send it via SMS /
+              WhatsApp.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={createLinkMutation.isPending}
+                onClick={() => createLinkMutation.mutate()}
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                {createLinkMutation.isPending ? 'Generating...' : 'Generate New Link (30d)'}
+              </Button>
+            </div>
+
+            {generatedReceiptUrl ? (
+              <div className="flex flex-col items-center gap-3 rounded-lg border bg-muted/20 p-4">
+                <QrCodeSvg value={generatedReceiptUrl} size={150} showDownload={false} />
+                <div className="flex w-full items-center gap-2">
+                  <Input readOnly value={generatedReceiptUrl} className="font-mono text-xs" />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(generatedReceiptUrl);
+                      toast.success('Digital receipt link copied');
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-2 rounded-lg border p-3">
+              <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                Send via Mock Messaging Provider
+              </Label>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <Select
+                  value={sendChannel}
+                  onValueChange={(v) => setSendChannel(v as 'SMS' | 'WHATSAPP')}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
+                    <SelectItem value="SMS">SMS</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input
+                  placeholder="Phone (e.g. +88017...)"
+                  value={sendPhone}
+                  onChange={(e) => setSendPhone(e.target.value)}
+                  className="sm:col-span-2"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={sendReceiptMutation.isPending}
+                onClick={() => sendReceiptMutation.mutate()}
+              >
+                <Send className="h-3.5 w-3.5" />
+                {sendReceiptMutation.isPending ? 'Sending...' : `Send via ${sendChannel}`}
+              </Button>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                Issued Receipt Links
+              </Label>
+              {(receiptLinksQuery.data ?? []).length === 0 ? (
+                <p className="text-xs text-muted-foreground">No links issued yet.</p>
+              ) : (
+                <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                  {(receiptLinksQuery.data ?? []).map((link) => (
+                    <div
+                      key={link.id}
+                      className="flex items-center justify-between rounded border px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-medium">
+                          {link.isActive ? 'Active' : link.revokedAt ? 'Revoked' : 'Expired'}
+                        </span>
+                        <span className="ml-2 text-muted-foreground">
+                          Expires {formatDate(link.expiresAt)}
+                        </span>
+                      </div>
+                      {link.isActive ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-destructive"
+                          disabled={revokeLinkMutation.isPending}
+                          onClick={() => revokeLinkMutation.mutate(link.id)}
+                        >
+                          Revoke
+                        </Button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

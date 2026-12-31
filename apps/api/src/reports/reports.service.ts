@@ -12,6 +12,7 @@ import {
   ReportType,
   Role,
   hasAnyPermission,
+  type SatisfactionReportQueryInput,
 } from '@dokandesk/shared';
 import type {
   DashboardQueryInput,
@@ -1437,6 +1438,10 @@ export class ReportsService {
 
   async getPayrollSummary(tenantId: string, query: PayrollSummaryReportQueryInput) {
     return this.hrService.getPayrollSummaryReport(tenantId, query);
+  }
+
+  async getSatisfactionReport(tenantId: string, query: SatisfactionReportQueryInput) {
+    return this.customersService.getSatisfactionReport(tenantId, query);
   }
 
   private async assertBranchBelongsToTenant(tenantId: string, branchId: string): Promise<void> {
