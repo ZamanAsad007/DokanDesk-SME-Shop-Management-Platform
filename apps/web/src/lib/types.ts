@@ -2979,3 +2979,93 @@ export interface MessageDispatchResult {
   receiptUrl?: string;
   statementUrl?: string | null;
 }
+
+// ================= PHASE 31: PUBLIC API, API KEYS & WEBHOOKS =================
+
+export interface ApiKeyRecord {
+  id: string;
+  tenant_id: string;
+  name: string;
+  description: string | null;
+  key_prefix: string;
+  scopes: string[];
+  rate_limit_per_minute: number;
+  status: 'ACTIVE' | 'REVOKED';
+  expires_at: string | null;
+  last_used_at: string | null;
+  last_used_ip: string | null;
+  rotated_from_id: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateApiKeyResponse {
+  apiKey: ApiKeyRecord;
+  rawKey: string;
+}
+
+export interface RotateApiKeyResponse {
+  apiKey: ApiKeyRecord;
+  rawKey: string;
+  rotatedFromId: string;
+}
+
+export interface WebhookEndpointRecord {
+  id: string;
+  tenant_id: string;
+  name: string;
+  url: string;
+  events: string[];
+  secret_prefix: string;
+  is_active: boolean;
+  max_retries: number;
+  timeout_ms: number;
+  last_triggered_at: string | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  consecutive_failures: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateWebhookEndpointResponse {
+  endpoint: WebhookEndpointRecord;
+  signingSecret: string;
+}
+
+export interface RotateWebhookSecretResponse {
+  endpoint: WebhookEndpointRecord;
+  signingSecret: string;
+}
+
+export interface WebhookDeliveryRecord {
+  id: string;
+  tenant_id: string;
+  webhook_endpoint_id: string;
+  event_id: string;
+  event_type: string;
+  payload: Record<string, unknown>;
+  status: 'PENDING' | 'RETRYING' | 'DELIVERED' | 'FAILED';
+  attempt_count: number;
+  max_attempts: number;
+  next_retry_at: string | null;
+  last_attempt_at: string | null;
+  delivered_at: string | null;
+  response_status: number | null;
+  response_body: string | null;
+  error_message: string | null;
+  duration_ms: number | null;
+  manual_redelivery_count: number;
+  created_at: string;
+  updated_at: string;
+  webhook_endpoint?: {
+    id: string;
+    name: string;
+    url: string;
+    is_active: boolean;
+  };
+}

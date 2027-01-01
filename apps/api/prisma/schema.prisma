@@ -175,6 +175,9 @@ model Tenant {
   customer_feedbacks    CustomerFeedback[]
   customer_portal_tokens CustomerPortalToken[]
   pending_due_collections PendingDueCollection[]
+  api_keys              ApiKey[]
+  webhook_endpoints     WebhookEndpoint[]
+  webhook_deliveries    WebhookDelivery[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -2848,6 +2851,7 @@ model BankReconciliation {
 
 enum OnlineOrderSource {
   PUBLIC_CATALOG
+  PUBLIC_API
   FACEBOOK
   INSTAGRAM
   WHATSAPP
@@ -2919,6 +2923,8 @@ model OnlineOrder {
   delivery_address      String            @db.Text
   delivery_area         String?           @db.VarChar(128)
   notes                 String?           @db.Text
+  external_reference    String?           @db.VarChar(128)
+  api_key_id            String?           @db.Uuid
   is_cod                Boolean           @default(true)
   subtotal_paisa        BigInt
   discount_paisa        BigInt            @default(0)
@@ -3225,4 +3231,99 @@ model PendingDueCollection {
   @@index([tenant_id, status, created_at])
   @@index([tenant_id, customer_id, created_at])
   @@map("pending_due_collections")
+}
+
+// ================= PUBLIC API, API KEYS & WEBHOOKS (PHASE 31) =================
+
+enum ApiKeyStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  RETRYING
+  DELIVERED
+  FAILED
+}
+
+model ApiKey {
+  id                    String       @id @default(uuid()) @db.Uuid
+  tenant_id             String       @db.Uuid
+  tenant                Tenant       @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  name                  String       @db.VarChar(128)
+  description           String?      @db.VarChar(255)
+  key_prefix            String       @db.VarChar(32)
+  key_hash              String       @unique @db.VarChar(64)
+  scopes                String[]
+  rate_limit_per_minute Int          @default(60)
+  status                ApiKeyStatus @default(ACTIVE)
+  expires_at            DateTime?    @db.Timestamptz
+  last_used_at          DateTime?    @db.Timestamptz
+  last_used_ip          String?      @db.VarChar(64)
+  rotated_from_id       String?      @db.Uuid
+  revoked_at            DateTime?    @db.Timestamptz
+  revoked_by            String?      @db.Uuid
+  created_by            String?      @db.Uuid
+  created_at            DateTime     @default(now()) @db.Timestamptz
+  updated_at            DateTime     @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, status])
+  @@index([tenant_id, key_prefix])
+  @@map("api_keys")
+}
+
+model WebhookEndpoint {
+  id                   String            @id @default(uuid()) @db.Uuid
+  tenant_id            String            @db.Uuid
+  tenant               Tenant            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  name                 String            @db.VarChar(128)
+  url                  String            @db.VarChar(512)
+  events               String[]
+  secret_prefix        String            @db.VarChar(24)
+  secret_encrypted     String            @db.Text
+  is_active            Boolean           @default(true)
+  max_retries          Int               @default(5)
+  timeout_ms           Int               @default(5000)
+  last_triggered_at    DateTime?         @db.Timestamptz
+  last_success_at      DateTime?         @db.Timestamptz
+  last_failure_at      DateTime?         @db.Timestamptz
+  consecutive_failures Int               @default(0)
+  created_by           String?           @db.Uuid
+  created_at           DateTime          @default(now()) @db.Timestamptz
+  updated_at           DateTime          @updatedAt @db.Timestamptz
+
+  deliveries           WebhookDelivery[]
+
+  @@index([tenant_id, is_active])
+  @@map("webhook_endpoints")
+}
+
+model WebhookDelivery {
+  id                      String                @id @default(uuid()) @db.Uuid
+  tenant_id               String                @db.Uuid
+  tenant                  Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  webhook_endpoint_id     String                @db.Uuid
+  webhook_endpoint        WebhookEndpoint       @relation(fields: [webhook_endpoint_id], references: [id], onDelete: Cascade)
+  event_id                String                @db.VarChar(64)
+  event_type              String                @db.VarChar(64)
+  payload                 Json
+  status                  WebhookDeliveryStatus @default(PENDING)
+  attempt_count           Int                   @default(0)
+  max_attempts            Int                   @default(5)
+  next_retry_at           DateTime?             @db.Timestamptz
+  last_attempt_at         DateTime?             @db.Timestamptz
+  delivered_at            DateTime?             @db.Timestamptz
+  response_status         Int?
+  response_body           String?               @db.Text
+  error_message           String?               @db.Text
+  duration_ms             Int?
+  manual_redelivery_count Int                   @default(0)
+  created_at              DateTime              @default(now()) @db.Timestamptz
+  updated_at              DateTime              @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, webhook_endpoint_id, created_at])
+  @@index([tenant_id, event_type, created_at])
+  @@index([tenant_id, status, next_retry_at])
+  @@map("webhook_deliveries")
 }

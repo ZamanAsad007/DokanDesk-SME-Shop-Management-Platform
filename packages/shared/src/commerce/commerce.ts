@@ -7,6 +7,7 @@ import { salePaymentInputSchema } from '../sales/sales.js';
 
 export const OnlineOrderSource = {
   PUBLIC_CATALOG: 'PUBLIC_CATALOG',
+  PUBLIC_API: 'PUBLIC_API',
   FACEBOOK: 'FACEBOOK',
   INSTAGRAM: 'INSTAGRAM',
   WHATSAPP: 'WHATSAPP',

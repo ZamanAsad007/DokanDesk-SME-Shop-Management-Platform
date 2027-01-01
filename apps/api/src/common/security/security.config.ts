@@ -62,6 +62,7 @@ export function buildCorsOptions(webOriginRaw: string): CorsOptions {
     allowedHeaders: [
       'Content-Type',
       'Authorization',
+      'x-api-key',
       'x-tenant-id',
       'x-branch-id',
       'Idempotency-Key',

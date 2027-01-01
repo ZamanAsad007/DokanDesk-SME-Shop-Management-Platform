@@ -80,6 +80,7 @@ export const enTranslations = {
       branches: 'Branches',
       auditLogs: 'Audit Logs',
       jobsReconciliation: 'Jobs & Reconciliation',
+      apiKeysWebhooks: 'API Keys & Webhooks',
       superAdmin: 'Super-Admin Console',
     },
   },

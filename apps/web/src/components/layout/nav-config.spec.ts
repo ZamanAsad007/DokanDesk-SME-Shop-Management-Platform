@@ -49,6 +49,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Branches');
     expect(labels).toContain('Audit Logs');
     expect(labels).toContain('Jobs & Reconciliation');
+    expect(labels).toContain('API Keys & Webhooks');
     expect(labels).not.toContain('Super-Admin Console');
   });
 
@@ -84,6 +85,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).not.toContain('Staff & Payroll');
     expect(labels).not.toContain('Shop Profile');
     expect(labels).not.toContain('Staff & Roles');
+    expect(labels).not.toContain('API Keys & Webhooks');
   });
 
   it('allows STOREKEEPER to manage catalog, inventory, and purchasing without POS, sales, or settings access', () => {
@@ -103,6 +105,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Adjustments & Transfers');
     expect(labels).not.toContain('Shop Profile');
     expect(labels).not.toContain('Staff & Roles');
+    expect(labels).not.toContain('API Keys & Webhooks');
   });
 
   it('allows ACCOUNTANT to view purchasing, customers, accounts, and reports without POS or shift access', () => {

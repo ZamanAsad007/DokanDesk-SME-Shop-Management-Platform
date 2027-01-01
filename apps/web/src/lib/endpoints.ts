@@ -2146,3 +2146,100 @@ export const customerPortalApi = {
       body: data,
     }),
 };
+
+export const integrationsApi = {
+  listApiKeys: (query: { status?: 'ACTIVE' | 'REVOKED'; search?: string; page?: number; limit?: number } = {}) =>
+    apiRequestPaginated<import('./types').ApiKeyRecord[]>('/integrations/api-keys', { query }),
+
+  createApiKey: (data: {
+    name: string;
+    description?: string | null;
+    scopes: string[];
+    rateLimitPerMinute?: number;
+    expiresAt?: string | null;
+  }) =>
+    apiRequest<import('./types').CreateApiKeyResponse>('/integrations/api-keys', {
+      method: 'POST',
+      body: data,
+    }),
+
+  rotateApiKey: (id: string, data: { name?: string; expiresAt?: string | null } = {}) =>
+    apiRequest<import('./types').RotateApiKeyResponse>(`/integrations/api-keys/${id}/rotate`, {
+      method: 'POST',
+      body: data,
+    }),
+
+  revokeApiKey: (id: string) =>
+    apiRequest<import('./types').ApiKeyRecord>(`/integrations/api-keys/${id}/revoke`, {
+      method: 'POST',
+    }),
+
+  listWebhookEndpoints: () =>
+    apiRequest<import('./types').WebhookEndpointRecord[]>('/integrations/webhooks/endpoints'),
+
+  createWebhookEndpoint: (data: {
+    name: string;
+    url: string;
+    events: string[];
+    isActive?: boolean;
+    maxRetries?: number;
+    timeoutMs?: number;
+  }) =>
+    apiRequest<import('./types').CreateWebhookEndpointResponse>(
+      '/integrations/webhooks/endpoints',
+      { method: 'POST', body: data },
+    ),
+
+  updateWebhookEndpoint: (
+    id: string,
+    data: {
+      name?: string;
+      url?: string;
+      events?: string[];
+      isActive?: boolean;
+      maxRetries?: number;
+      timeoutMs?: number;
+    },
+  ) =>
+    apiRequest<import('./types').WebhookEndpointRecord>(
+      `/integrations/webhooks/endpoints/${id}`,
+      { method: 'PATCH', body: data },
+    ),
+
+  rotateWebhookSecret: (id: string) =>
+    apiRequest<import('./types').RotateWebhookSecretResponse>(
+      `/integrations/webhooks/endpoints/${id}/rotate-secret`,
+      { method: 'POST' },
+    ),
+
+  testWebhookEndpoint: (id: string) =>
+    apiRequest<import('./types').WebhookDeliveryRecord>(
+      `/integrations/webhooks/endpoints/${id}/test`,
+      { method: 'POST' },
+    ),
+
+  deleteWebhookEndpoint: (id: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(`/integrations/webhooks/endpoints/${id}`, {
+      method: 'DELETE',
+    }),
+
+  listWebhookDeliveries: (
+    query: {
+      endpointId?: string;
+      eventType?: string;
+      status?: 'PENDING' | 'RETRYING' | 'DELIVERED' | 'FAILED';
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequestPaginated<import('./types').WebhookDeliveryRecord[]>(
+      '/integrations/webhooks/deliveries',
+      { query },
+    ),
+
+  redeliverWebhook: (deliveryId: string) =>
+    apiRequest<import('./types').WebhookDeliveryRecord>(
+      `/integrations/webhooks/deliveries/${deliveryId}/redeliver`,
+      { method: 'POST' },
+    ),
+};

@@ -26,6 +26,8 @@ import { WarrantyModule } from './warranty/warranty.module.js';
 import { ProductionModule } from './production/production.module.js';
 import { HrModule } from './hr/hr.module.js';
 import { CommerceModule } from './commerce/commerce.module.js';
+import { WebhooksCoreModule } from './integrations/webhooks-core.module.js';
+import { IntegrationsModule } from './integrations/integrations.module.js';
 import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
 import {
   GLOBAL_THROTTLE_LIMIT,
@@ -66,6 +68,8 @@ import {
     ProductionModule,
     HrModule,
     CommerceModule,
+    WebhooksCoreModule,
+    IntegrationsModule,
   ],
   controllers: [],
   providers: [

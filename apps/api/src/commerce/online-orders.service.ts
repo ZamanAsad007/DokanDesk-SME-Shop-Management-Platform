@@ -25,15 +25,18 @@ import { CustomersService } from '../customers/customers.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { AccountingService } from '../accounting/accounting.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { WebhooksService } from '../integrations/webhooks.service.js';
 import { resolvePublicWebBaseUrl } from '../common/security/public-link-token.js';
 import {
   ApiErrorCode,
   MessagingPurpose,
+  WebhookEvent,
   calculateOnlineOrderTotals,
   formatBranchInvoiceNumber,
   isHoneypotTriggered,
   maskPhoneNumber,
   validateSalePaymentSum,
+  type PublicApiCreateOrderInput,
   type SendOrderUpdateMessageInput,
 } from '@dokandesk/shared';
 import type {
@@ -90,6 +93,7 @@ export class OnlineOrdersService {
     @Optional() @Inject(AccountsService) private readonly accountsService?: AccountsService,
     @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
     @Optional() @Inject(NotificationsService) private readonly notificationsService?: NotificationsService,
+    @Optional() @Inject(WebhooksService) private readonly webhooksService?: WebhooksService,
   ) {}
 
   // ================= PUBLIC CATALOG & ORDER SUBMISSION =================
@@ -277,7 +281,7 @@ export class OnlineOrdersService {
       });
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       const pricedItems = await this.priceOrderItems(
         tx,
         tenant.id,
@@ -362,6 +366,8 @@ export class OnlineOrdersService {
 
       // Return opaque public token and order summary without leaking sensitive PII
       return {
+        orderId: order.id,
+        branchId: order.branch_id,
         orderNumber: order.order_number,
         publicToken: order.public_token,
         status: order.status,
@@ -383,6 +389,26 @@ export class OnlineOrdersService {
         })),
       };
     });
+
+    await this.webhooksService
+      ?.emitEvent(tenant.id, WebhookEvent.ORDER_CREATED, {
+        orderId: created.orderId,
+        orderNumber: created.orderNumber,
+        branchId: created.branchId,
+        source: OnlineOrderSource.PUBLIC_CATALOG,
+        status: created.status,
+        subtotalPaisa: created.subtotalPaisa,
+        vatPaisa: created.vatPaisa,
+        deliveryChargePaisa: created.deliveryChargePaisa,
+        totalPaisa: created.totalPaisa,
+        isCod: true,
+        itemCount: created.items.length,
+        createdAt: created.createdAt,
+      })
+      .catch(() => undefined);
+
+    const { orderId: _omitOrderId, branchId: _omitBranchId, ...publicResponse } = created;
+    return publicResponse;
   }
 
   async getPublicOrderStatus(token: string) {
@@ -458,7 +484,7 @@ export class OnlineOrdersService {
   // ================= ONLINE ORDERS INBOX (AUTHENTICATED) =================
 
   async createOnlineOrder(tenantId: string, userId: string, dto: CreateOnlineOrderInput) {
-    return await this.prisma.$transaction(async (tx) => {
+    const order = await this.prisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.findUnique({
         where: { id: tenantId },
         select: { id: true, vat_rate_percent: true },
@@ -514,7 +540,7 @@ export class OnlineOrdersService {
       const orderNumber = await allocateCommerceNumber(tx, tenantId, 'ONLINE_ORDER', 'ONL');
       const publicToken = randomBytes(24).toString('hex');
 
-      const order = await tx.onlineOrder.create({
+      const created = await tx.onlineOrder.create({
         data: {
           tenant_id: tenantId,
           branch_id: branch.id,
@@ -561,17 +587,187 @@ export class OnlineOrdersService {
           user_id: userId,
           action: 'ONLINE_ORDER_CREATED',
           entity_type: 'OnlineOrder',
-          entity_id: order.id,
+          entity_id: created.id,
           new_values: {
-            orderNumber: order.order_number,
-            source: order.source,
-            totalPaisa: Number(order.total_paisa),
+            orderNumber: created.order_number,
+            source: created.source,
+            totalPaisa: Number(created.total_paisa),
           },
         },
       });
 
-      return order;
+      return created;
     });
+
+    await this.webhooksService
+      ?.emitEvent(tenantId, WebhookEvent.ORDER_CREATED, {
+        orderId: order.id,
+        orderNumber: order.order_number,
+        branchId: order.branch_id,
+        source: order.source,
+        status: order.status,
+        subtotalPaisa: Number(order.subtotal_paisa),
+        vatPaisa: Number(order.vat_paisa),
+        deliveryChargePaisa: Number(order.delivery_charge_paisa),
+        totalPaisa: Number(order.total_paisa),
+        isCod: order.is_cod,
+        itemCount: order.items.length,
+        createdAt: order.created_at,
+      })
+      .catch(() => undefined);
+
+    return order;
+  }
+
+  async createOrderFromPublicApi(
+    tenantId: string,
+    apiKeyId: string,
+    dto: PublicApiCreateOrderInput,
+  ) {
+    const order = await this.prisma.$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({
+        where: { id: tenantId },
+        select: { id: true, vat_rate_percent: true },
+      });
+      if (!tenant) {
+        throw new NotFoundException({
+          code: ApiErrorCode.TENANT_NOT_FOUND,
+          message: 'Tenant not found',
+        });
+      }
+
+      const branch = await this.resolveTenantBranch(tx, tenantId, dto.branchId ?? null);
+
+      const pricedItems = await this.priceOrderItems(
+        tx,
+        tenantId,
+        Number(tenant.vat_rate_percent),
+        dto.items.map((item) => ({
+          productId: item.productId,
+          variantId: item.variantId ?? null,
+          quantity: item.quantity,
+          discountPaisa: 0,
+        })),
+      );
+
+      const totals = calculateOnlineOrderTotals({
+        lines: pricedItems.map((item) => ({
+          quantity: item.quantity,
+          unitPricePaisa: item.unitPricePaisa,
+          discountPaisa: 0,
+          vatRatePercent: item.vatRatePercent,
+        })),
+        orderDiscountPaisa: 0,
+        deliveryChargePaisa: 0,
+      });
+
+      const orderNumber = await allocateCommerceNumber(tx, tenantId, 'ONLINE_ORDER', 'ONL');
+      const publicToken = randomBytes(24).toString('hex');
+
+      const created = await tx.onlineOrder.create({
+        data: {
+          tenant_id: tenantId,
+          branch_id: branch.id,
+          order_number: orderNumber,
+          public_token: publicToken,
+          source: OnlineOrderSource.PUBLIC_API,
+          status: OnlineOrderStatus.PENDING,
+          customer_name: dto.customerName,
+          customer_phone: dto.customerPhone,
+          customer_email: dto.customerEmail ?? null,
+          delivery_address: dto.deliveryAddress,
+          delivery_area: dto.deliveryArea ?? null,
+          notes: dto.notes ?? null,
+          external_reference: dto.externalReference ?? null,
+          api_key_id: apiKeyId,
+          is_cod: dto.isCod,
+          subtotal_paisa: BigInt(totals.subtotalPaisa),
+          discount_paisa: BigInt(totals.totalDiscountPaisa),
+          delivery_charge_paisa: BigInt(totals.deliveryChargePaisa),
+          vat_paisa: BigInt(totals.vatPaisa),
+          total_paisa: BigInt(totals.totalPaisa),
+          items: {
+            create: pricedItems.map((item, idx) => ({
+              tenant_id: tenantId,
+              product_id: item.productId,
+              variant_id: item.variantId,
+              product_name: item.productName,
+              sku: item.sku,
+              quantity: new Prisma.Decimal(item.quantity),
+              unit_price_paisa: BigInt(item.unitPricePaisa),
+              discount_paisa: BigInt(totals.lines[idx].discountPaisa),
+              vat_rate_percent: new Prisma.Decimal(item.vatRatePercent),
+              vat_paisa: BigInt(totals.lines[idx].vatPaisa),
+              total_paisa: BigInt(totals.lines[idx].lineTotalPaisa),
+            })),
+          },
+        },
+        include: {
+          items: { orderBy: { created_at: 'asc' } },
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenant_id: tenantId,
+          action: 'PUBLIC_API_ORDER_CREATED',
+          entity_type: 'OnlineOrder',
+          entity_id: created.id,
+          new_values: {
+            orderNumber: created.order_number,
+            source: OnlineOrderSource.PUBLIC_API,
+            apiKeyId,
+            externalReference: dto.externalReference ?? null,
+            totalPaisa: Number(created.total_paisa),
+          },
+        },
+      });
+
+      return created;
+    });
+
+    await this.webhooksService
+      ?.emitEvent(tenantId, WebhookEvent.ORDER_CREATED, {
+        orderId: order.id,
+        orderNumber: order.order_number,
+        externalReference: order.external_reference,
+        branchId: order.branch_id,
+        source: order.source,
+        status: order.status,
+        subtotalPaisa: Number(order.subtotal_paisa),
+        vatPaisa: Number(order.vat_paisa),
+        deliveryChargePaisa: Number(order.delivery_charge_paisa),
+        totalPaisa: Number(order.total_paisa),
+        isCod: order.is_cod,
+        itemCount: order.items.length,
+        createdAt: order.created_at,
+      })
+      .catch(() => undefined);
+
+    return {
+      id: order.id,
+      orderNumber: order.order_number,
+      externalReference: order.external_reference,
+      source: order.source,
+      status: order.status,
+      branchId: order.branch_id,
+      isCod: order.is_cod,
+      subtotalPaisa: Number(order.subtotal_paisa),
+      vatPaisa: Number(order.vat_paisa),
+      totalPaisa: Number(order.total_paisa),
+      createdAt: order.created_at,
+      items: order.items.map((item) => ({
+        id: item.id,
+        productId: item.product_id,
+        variantId: item.variant_id,
+        productName: item.product_name,
+        sku: item.sku,
+        quantity: Number(item.quantity),
+        unitPricePaisa: Number(item.unit_price_paisa),
+        vatPaisa: Number(item.vat_paisa),
+        totalPaisa: Number(item.total_paisa),
+      })),
+    };
   }
 
   async listOnlineOrders(tenantId: string, query: OnlineOrderQueryInput) {

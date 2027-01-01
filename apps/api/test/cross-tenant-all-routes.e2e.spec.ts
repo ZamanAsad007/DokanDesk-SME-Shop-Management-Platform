@@ -66,6 +66,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     bankStatementId: '',
     onlineOrderId: '',
     shipmentId: '',
+    apiKeyId: '',
+    webhookEndpointId: '',
   };
 
   beforeAll(async () => {
@@ -521,6 +523,28 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       });
     expect(shipmentRes.status).toBe(201);
     alphaIds.shipmentId = shipmentRes.body.data.id;
+
+    // Seed API Key & Webhook Endpoint for Alpha
+    const apiKeyRes = await request(server)
+      .post('/api/v1/integrations/api-keys')
+      .set(harness.alpha.authHeaders)
+      .send({
+        name: 'Alpha Secret Key',
+        scopes: ['products:read'],
+      });
+    expect(apiKeyRes.status).toBe(201);
+    alphaIds.apiKeyId = apiKeyRes.body.data.apiKey.id;
+
+    const webhookEpRes = await request(server)
+      .post('/api/v1/integrations/webhooks/endpoints')
+      .set(harness.alpha.authHeaders)
+      .send({
+        name: 'Alpha Secret Hook',
+        url: 'https://hooks.example.com/alpha',
+        events: ['sale.created'],
+      });
+    expect(webhookEpRes.status).toBe(201);
+    alphaIds.webhookEndpointId = webhookEpRes.body.data.endpoint.id;
   });
 
   afterAll(async () => {
@@ -659,6 +683,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/accounting/bank-statements/${alphaIds.bankStatementId}`,
       `/api/v1/commerce/orders/${alphaIds.onlineOrderId}`,
       `/api/v1/commerce/shipments/${alphaIds.shipmentId}`,
+      `/api/v1/integrations/api-keys/${alphaIds.apiKeyId}`,
+      `/api/v1/integrations/webhooks/endpoints/${alphaIds.webhookEndpointId}`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
@@ -740,6 +766,9 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/customers/feedback/report',
       '/api/v1/customers/pending-collections',
       '/api/v1/reports/satisfaction',
+      '/api/v1/integrations/api-keys',
+      '/api/v1/integrations/webhooks/endpoints',
+      '/api/v1/integrations/webhooks/deliveries',
     ];
     for (const url of reportRoutes) {
       const res = await request(server).get(url).set(beta);

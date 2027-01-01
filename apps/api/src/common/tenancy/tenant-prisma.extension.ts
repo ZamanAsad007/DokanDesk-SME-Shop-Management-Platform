@@ -47,6 +47,9 @@ export const TENANT_SCOPED_MODELS: readonly Prisma.ModelName[] = [
   'Expense',
   'ExpenseAttachment',
   'ReportExport',
+  'ApiKey',
+  'WebhookEndpoint',
+  'WebhookDelivery',
 ] as const;
 
 /**
