@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   BadRequestException,
   ConflictException,
@@ -13,8 +14,10 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
+import { WebhooksService } from '../integrations/webhooks.service.js';
 import {
   ApiErrorCode,
+  WebhookEvent,
   calculateWeightedAverageCost,
   computeWarrantyEndDate,
   normalizeSerialNumber,
@@ -49,7 +52,10 @@ export interface RecordMovementParams {
 
 @Injectable()
 export class InventoryService implements OnModuleInit {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(WebhooksService) private readonly webhooksService?: WebhooksService,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     // Ensure append-only DB trigger on stock_movements
@@ -132,6 +138,8 @@ export class InventoryService implements OnModuleInit {
       where: { id: productId, tenant_id: tenantId },
       select: {
         id: true,
+        name: true,
+        sku: true,
         reorder_level: true,
         cost_price: true,
         selling_price: true,
@@ -223,17 +231,67 @@ export class InventoryService implements OnModuleInit {
     };
   }
 
+  async emitLowStockIfTriggered(input: {
+    tenantId: string;
+    branchId: string;
+    productId: string;
+    productName: string;
+    sku: string;
+    previousQuantity: number;
+    currentQuantity: number;
+    reorderPoint: number;
+    quantityDelta: number;
+    movementType: string;
+  }): Promise<void> {
+    if (
+      !this.webhooksService ||
+      input.quantityDelta >= 0 ||
+      input.reorderPoint <= 0 ||
+      input.currentQuantity > input.reorderPoint
+    ) {
+      return;
+    }
+
+    await this.webhooksService
+      .emitEvent(input.tenantId, WebhookEvent.STOCK_LOW, {
+        branchId: input.branchId,
+        productId: input.productId,
+        productName: input.productName,
+        sku: input.sku,
+        previousQuantity: input.previousQuantity,
+        currentQuantity: input.currentQuantity,
+        reorderPoint: input.reorderPoint,
+        movementType: input.movementType,
+      })
+      .catch(() => undefined);
+  }
+
   /**
    * Atomically records an append-only stock movement and updates the cached stock level.
    */
   async recordMovement(params: RecordMovementParams) {
-    return await this.prisma.$transaction(async (tx) => {
+    const out = await this.prisma.$transaction(async (tx) => {
       const result = await this.recordMovementInternal(tx, params);
-      return {
-        movement: result.movement,
-        stockLevel: result.stockLevel,
-      };
+      return result;
     });
+
+    await this.emitLowStockIfTriggered({
+      tenantId: params.tenantId,
+      branchId: params.branchId,
+      productId: params.productId,
+      productName: out.product.name,
+      sku: out.product.sku,
+      previousQuantity: out.currentQty,
+      currentQuantity: out.newQty,
+      reorderPoint: Number(out.stockLevel.reorder_point),
+      quantityDelta: params.quantity,
+      movementType: params.type,
+    });
+
+    return {
+      movement: out.movement,
+      stockLevel: out.stockLevel,
+    };
   }
 
   /**
@@ -317,7 +375,7 @@ export class InventoryService implements OnModuleInit {
    * Records a manual stock adjustment with approval and reason tracking.
    */
   async recordAdjustment(tenantId: string, userId: string, dto: RecordAdjustmentDto) {
-    return await this.prisma.$transaction(async (tx) => {
+    const out = await this.prisma.$transaction(async (tx) => {
       const adjustment = await tx.stockAdjustment.create({
         data: {
           tenant_id: tenantId,
@@ -346,18 +404,36 @@ export class InventoryService implements OnModuleInit {
 
       return {
         adjustment,
-        movement: result.movement,
-        stockLevel: result.stockLevel,
+        result,
       };
     });
+
+    await this.emitLowStockIfTriggered({
+      tenantId,
+      branchId: dto.branchId,
+      productId: dto.productId,
+      productName: out.result.product.name,
+      sku: out.result.product.sku,
+      previousQuantity: out.result.currentQty,
+      currentQuantity: out.result.newQty,
+      reorderPoint: Number(out.result.stockLevel.reorder_point),
+      quantityDelta: dto.quantityDelta,
+      movementType: StockMovementType.ADJUSTMENT,
+    });
+
+    return {
+      adjustment: out.adjustment,
+      movement: out.result.movement,
+      stockLevel: out.result.stockLevel,
+    };
   }
 
   /**
    * Records damaged or spoiled goods.
    */
   async recordDamage(tenantId: string, userId: string, dto: RecordDamageDto) {
-    return await this.prisma.$transaction(async (tx) => {
-      const result = await this.recordMovementInternal(tx, {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const move = await this.recordMovementInternal(tx, {
         tenantId,
         branchId: dto.branchId,
         productId: dto.productId,
@@ -367,7 +443,7 @@ export class InventoryService implements OnModuleInit {
         userId,
       });
 
-      if (result.product.is_serial_tracked) {
+      if (move.product.is_serial_tracked) {
         const normalized = this.validateAndNormalizeSerialList(
           dto.serialNumbers ?? [],
           dto.quantity,
@@ -392,7 +468,7 @@ export class InventoryService implements OnModuleInit {
               branch_id: dto.branchId,
               event_type: SerialHistoryEventType.DAMAGED,
               reference_type: 'STOCK_DAMAGE',
-              reference_id: result.movement.id,
+              reference_id: move.movement.id,
               notes: dto.notes ? `${dto.reason}: ${dto.notes}` : dto.reason,
               created_by: userId,
             },
@@ -400,18 +476,33 @@ export class InventoryService implements OnModuleInit {
         }
       }
 
-      return {
-        movement: result.movement,
-        stockLevel: result.stockLevel,
-      };
+      return move;
     });
+
+    await this.emitLowStockIfTriggered({
+      tenantId,
+      branchId: dto.branchId,
+      productId: dto.productId,
+      productName: result.product.name,
+      sku: result.product.sku,
+      previousQuantity: result.currentQty,
+      currentQuantity: result.newQty,
+      reorderPoint: Number(result.stockLevel.reorder_point),
+      quantityDelta: -dto.quantity,
+      movementType: StockMovementType.DAMAGE,
+    });
+
+    return {
+      movement: result.movement,
+      stockLevel: result.stockLevel,
+    };
   }
 
   /**
    * Creates and dispatches a stock transfer from one branch to another.
    */
   async createTransfer(tenantId: string, userId: string, dto: CreateTransferDto) {
-    return await this.prisma.$transaction(async (tx) => {
+    const out = await this.prisma.$transaction(async (tx) => {
       const productIds = [...new Set(dto.items.map((i) => i.productId))];
       const products = await tx.product.findMany({
         where: { id: { in: productIds }, tenant_id: tenantId },
@@ -470,8 +561,17 @@ export class InventoryService implements OnModuleInit {
       });
 
       // Deduct stock at source branch
+      const lowStockCandidates: Array<{
+        productId: string;
+        productName: string;
+        sku: string;
+        previousQuantity: number;
+        currentQuantity: number;
+        reorderPoint: number;
+        quantityDelta: number;
+      }> = [];
       for (const item of dto.items) {
-        await this.recordMovementInternal(tx, {
+        const move = await this.recordMovementInternal(tx, {
           tenantId,
           branchId: dto.fromBranchId,
           productId: item.productId,
@@ -482,10 +582,30 @@ export class InventoryService implements OnModuleInit {
           notes: `Transfer out to branch ${dto.toBranchId}`,
           userId,
         });
+        lowStockCandidates.push({
+          productId: item.productId,
+          productName: move.product.name,
+          sku: move.product.sku,
+          previousQuantity: move.currentQty,
+          currentQuantity: move.newQty,
+          reorderPoint: Number(move.stockLevel.reorder_point),
+          quantityDelta: -item.quantity,
+        });
       }
 
-      return transfer;
+      return { transfer, lowStockCandidates };
     });
+
+    for (const candidate of out.lowStockCandidates) {
+      await this.emitLowStockIfTriggered({
+        tenantId,
+        branchId: dto.fromBranchId,
+        ...candidate,
+        movementType: StockMovementType.TRANSFER_OUT,
+      });
+    }
+
+    return out.transfer;
   }
 
   /**

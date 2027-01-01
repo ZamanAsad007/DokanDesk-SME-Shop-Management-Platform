@@ -29,12 +29,14 @@ import { AccountsService } from '../accounts/accounts.service.js';
 import { AccountingService } from '../accounting/accounting.service.js';
 import { PromotionsService } from '../promotions/promotions.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { WebhooksService } from '../integrations/webhooks.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
   ApiErrorCode,
   MessagingPurpose,
   Permission,
   Role,
+  WebhookEvent,
   calculateCreditTermsDueDate,
   calculateSaleTotals,
   formatBranchInvoiceNumber,
@@ -94,6 +96,7 @@ export class SalesService {
     @Optional() @Inject(PromotionsService) private readonly promotionsService?: PromotionsService,
     @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
     @Optional() @Inject(NotificationsService) private readonly notificationsService?: NotificationsService,
+    @Optional() @Inject(WebhooksService) private readonly webhooksService?: WebhooksService,
   ) {}
 
   // ================= 1. CHECKOUT (TRANSACTIONAL) =================
@@ -109,7 +112,19 @@ export class SalesService {
 
     await this.assertBranchAccess(tenantId, user, dto.branchId);
 
-    return await this.prisma.$transaction(
+    const lowStockAlerts: Array<{
+      branchId: string;
+      productId: string;
+      productName: string;
+      sku: string;
+      previousQuantity: number;
+      currentQuantity: number;
+      reorderPoint: number;
+      quantityDelta: number;
+    }> = [];
+    let isFreshSale = false;
+
+    const saleResult = await this.prisma.$transaction(
       async (tx) => {
         // 1. Idempotency check under advisory lock so concurrent identical retries return 1 sale
         if (idempotencyKey) {
@@ -400,7 +415,7 @@ export class SalesService {
           if (line.isBundle && line.bundleComponents.length > 0) {
             for (const comp of line.bundleComponents) {
               const componentDeduction = Number((line.quantity * comp.componentQty).toFixed(3));
-              await this.inventoryService.recordMovementInternal(tx, {
+              const move = await this.inventoryService.recordMovementInternal(tx, {
                 tenantId,
                 branchId: branch.id,
                 productId: comp.productId,
@@ -412,9 +427,19 @@ export class SalesService {
                 notes: `POS Sale ${invoiceNumber} (Bundle: ${line.productName})`,
                 userId: user.sub,
               });
+              lowStockAlerts.push({
+                branchId: branch.id,
+                productId: comp.productId,
+                productName: move.product.name,
+                sku: move.product.sku,
+                previousQuantity: move.currentQty,
+                currentQuantity: move.newQty,
+                reorderPoint: Number(move.stockLevel.reorder_point),
+                quantityDelta: -componentDeduction,
+              });
             }
           } else {
-            await this.inventoryService.recordMovementInternal(tx, {
+            const move = await this.inventoryService.recordMovementInternal(tx, {
               tenantId,
               branchId: branch.id,
               productId: line.productId,
@@ -425,6 +450,16 @@ export class SalesService {
               referenceId: sale.id,
               notes: `POS Sale ${invoiceNumber}`,
               userId: user.sub,
+            });
+            lowStockAlerts.push({
+              branchId: branch.id,
+              productId: line.productId,
+              productName: move.product.name,
+              sku: move.product.sku,
+              previousQuantity: move.currentQty,
+              currentQuantity: move.newQty,
+              reorderPoint: Number(move.stockLevel.reorder_point),
+              quantityDelta: -line.quantity,
             });
           }
         }
@@ -542,6 +577,8 @@ export class SalesService {
           },
         });
 
+        isFreshSale = true;
+
         return await tx.sale.findUnique({
           where: { id: sale.id },
           include: SALE_DETAIL_INCLUDE,
@@ -549,6 +586,38 @@ export class SalesService {
       },
       { timeout: 30000, maxWait: 30000 },
     );
+
+    if (isFreshSale && saleResult) {
+      await this.webhooksService
+        ?.emitEvent(tenantId, WebhookEvent.SALE_CREATED, {
+          saleId: saleResult.id,
+          invoiceNumber: saleResult.invoice_number,
+          branchId: saleResult.branch_id,
+          branchName: saleResult.branch?.name ?? null,
+          customerId: saleResult.customer_id,
+          customerName: saleResult.customer?.name ?? null,
+          subtotalPaisa: Number(saleResult.subtotal_paisa),
+          discountPaisa: Number(saleResult.discount_paisa),
+          vatPaisa: Number(saleResult.vat_paisa),
+          totalPaisa: Number(saleResult.total_paisa),
+          paidPaisa: Number(saleResult.paid_paisa),
+          duePaisa: Number(saleResult.due_paisa),
+          status: saleResult.status,
+          itemCount: saleResult.items?.length ?? 0,
+          createdAt: saleResult.created_at,
+        })
+        .catch(() => undefined);
+
+      for (const alert of lowStockAlerts) {
+        await this.inventoryService.emitLowStockIfTriggered({
+          tenantId,
+          ...alert,
+          movementType: StockMovementType.SALE,
+        });
+      }
+    }
+
+    return saleResult;
   }
 
   // ================= 2. SALES QUERIES, RECEIPT HTML & A4 PDF =================
