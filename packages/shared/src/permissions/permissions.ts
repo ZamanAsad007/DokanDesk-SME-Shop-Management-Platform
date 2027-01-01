@@ -101,6 +101,10 @@ export const Permission = {
   COMMERCE_MANAGE: 'commerce.manage',
   COURIER_MANAGE: 'courier.manage',
   COD_RECONCILE: 'cod.reconcile',
+
+  // Public API, API Keys & Webhooks (Phase 31)
+  API_KEYS_MANAGE: 'api_keys.manage',
+  WEBHOOKS_MANAGE: 'webhooks.manage',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];

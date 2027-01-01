@@ -108,4 +108,12 @@ describe('RBAC Permissions Matrix', () => {
     expect(cashierPerms).toContain(Permission.SALES_CREATE);
     expect(cashierPerms.length).toBeGreaterThan(0);
   });
+
+  it('only Owner can manage API keys and webhooks', () => {
+    expect(hasPermission(Role.OWNER, Permission.API_KEYS_MANAGE)).toBe(true);
+    expect(hasPermission(Role.OWNER, Permission.WEBHOOKS_MANAGE)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.API_KEYS_MANAGE)).toBe(false);
+    expect(hasPermission(Role.MANAGER, Permission.WEBHOOKS_MANAGE)).toBe(false);
+    expect(hasPermission(Role.CASHIER, Permission.API_KEYS_MANAGE)).toBe(false);
+  });
 });

@@ -1,11 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { AppLoggerService } from './common/logger/logger.service.js';
+import { setupOpenApiDocs } from './common/openapi/setup-swagger.js';
 import {
   buildCorsOptions,
   buildHelmetOptions,
@@ -33,43 +33,21 @@ async function bootstrap() {
   // CORS configuration
   app.enableCors(buildCorsOptions(env.WEB_ORIGIN || 'http://localhost:5173'));
 
-  // Global routing prefix (excluding root and docs)
+  // Global routing prefix (excluding root, docs, and versioned /public/v1 API)
   app.setGlobalPrefix('api/v1', {
-    exclude: ['health', 'ready', 'docs', 'api/docs'],
+    exclude: ['health', 'ready', 'docs', 'api/docs', 'public/v1{/*path}'],
   });
 
-  // Swagger OpenAPI Documentation
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('DokanDesk API')
-    .setDescription(
-      'Multi-tenant SME Shop Management Platform API (POS, Inventory, Dues, Accounts)',
-    )
-    .setVersion('1.0.0')
-    .addBearerAuth(
-      {
-        type: 'http',
-        scheme: 'bearer',
-        bearerFormat: 'JWT',
-        name: 'JWT',
-        description: 'Enter JWT access token',
-        in: 'header',
-      },
-      'JWT-auth',
-    )
-    .addTag('Health', 'System health and readiness checks')
-    .addTag('Tenants', 'Multi-tenant management and branch administration')
-    .addTag('Auth', 'Authentication and token lifecycle')
-    .build();
-
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document, {
-    customSiteTitle: 'DokanDesk API Documentation',
-  });
+  setupOpenApiDocs(app);
 
   const port = env.PORT || 3000;
   await app.listen(port);
   logger.log(`DokanDesk API running on port ${port}`, 'Bootstrap');
   logger.log(`Swagger documentation available at http://localhost:${port}/api/docs`, 'Bootstrap');
+  logger.log(
+    `Public API v1 OpenAPI docs available at http://localhost:${port}/public/v1/docs`,
+    'Bootstrap',
+  );
 }
 
 bootstrap().catch((err) => {
