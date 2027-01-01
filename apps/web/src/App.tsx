@@ -49,6 +49,7 @@ import { AccountingPeriodsPage } from '@/pages/accounting/AccountingPeriodsPage'
 import { BankReconciliationPage } from '@/pages/accounting/BankReconciliationPage';
 import { AuditLogsPage } from '@/pages/platform/AuditLogsPage';
 import { JobsAndNotificationsPage } from '@/pages/platform/JobsAndNotificationsPage';
+import { ApiKeysAndWebhooksPage } from '@/pages/settings/ApiKeysAndWebhooksPage';
 import { SuperAdminPage } from '@/pages/super-admin/SuperAdminPage';
 import { CustomerGroupsPage } from '@/pages/b2b/CustomerGroupsPage';
 import { PriceListsPage } from '@/pages/b2b/PriceListsPage';
@@ -533,6 +534,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute anyPermission={[Permission.SETTINGS_VIEW, Permission.REPORTS_ALL]}>
               <JobsAndNotificationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/settings/integrations"
+          element={
+            <ProtectedRoute anyPermission={[Permission.API_KEYS_MANAGE, Permission.WEBHOOKS_MANAGE]}>
+              <ApiKeysAndWebhooksPage />
             </ProtectedRoute>
           }
         />
