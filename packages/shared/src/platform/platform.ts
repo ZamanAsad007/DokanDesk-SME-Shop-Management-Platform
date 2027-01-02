@@ -99,6 +99,7 @@ export const JobType = {
   LOW_STOCK_DIGEST: 'LOW_STOCK_DIGEST',
   DUE_REMINDERS: 'DUE_REMINDERS',
   RECONCILIATION: 'RECONCILIATION',
+  WEEKLY_INSIGHTS_DIGEST: 'WEEKLY_INSIGHTS_DIGEST',
 } as const;
 
 export type JobType = (typeof JobType)[keyof typeof JobType];
@@ -109,6 +110,7 @@ export const triggerJobSchema = z.object({
     JobType.LOW_STOCK_DIGEST,
     JobType.DUE_REMINDERS,
     JobType.RECONCILIATION,
+    JobType.WEEKLY_INSIGHTS_DIGEST,
   ]),
   tenantId: z.string().uuid().optional(),
   minDueDays: z.coerce.number().int().min(0).max(365).default(0),

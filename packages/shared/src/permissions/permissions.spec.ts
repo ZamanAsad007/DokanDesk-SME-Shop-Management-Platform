@@ -116,4 +116,17 @@ describe('RBAC Permissions Matrix', () => {
     expect(hasPermission(Role.MANAGER, Permission.WEBHOOKS_MANAGE)).toBe(false);
     expect(hasPermission(Role.CASHIER, Permission.API_KEYS_MANAGE)).toBe(false);
   });
+
+  it('Insights permissions grant view to Manager/Accountant/Storekeeper and manage to Owner/Manager only', () => {
+    expect(hasPermission(Role.OWNER, Permission.INSIGHTS_VIEW)).toBe(true);
+    expect(hasPermission(Role.OWNER, Permission.INSIGHTS_MANAGE)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.INSIGHTS_VIEW)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.INSIGHTS_MANAGE)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.INSIGHTS_VIEW)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.INSIGHTS_MANAGE)).toBe(false);
+    expect(hasPermission(Role.STOREKEEPER, Permission.INSIGHTS_VIEW)).toBe(true);
+    expect(hasPermission(Role.STOREKEEPER, Permission.INSIGHTS_MANAGE)).toBe(false);
+    expect(hasPermission(Role.CASHIER, Permission.INSIGHTS_VIEW)).toBe(false);
+    expect(hasPermission(Role.CASHIER, Permission.INSIGHTS_MANAGE)).toBe(false);
+  });
 });

@@ -178,6 +178,8 @@ model Tenant {
   api_keys              ApiKey[]
   webhook_endpoints     WebhookEndpoint[]
   webhook_deliveries    WebhookDelivery[]
+  insight_alert_rules   InsightAlertRule[]
+  insight_alerts        InsightAlert[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -415,6 +417,7 @@ model Branch {
   cod_remittances   CodRemittance[]
   customer_feedbacks CustomerFeedback[]
   pending_due_collections PendingDueCollection[]
+  insight_alerts     InsightAlert[]
 
   @@unique([tenant_id, code])
   @@index([tenant_id])
@@ -445,6 +448,7 @@ model User {
   report_exports       ReportExport[]
   employee_profile     Employee?
   customer_feedbacks   CustomerFeedback[]
+  insight_alerts_as_cashier InsightAlert[]
 
   @@unique([tenant_id, email])
   @@index([tenant_id])
@@ -3326,4 +3330,97 @@ model WebhookDelivery {
   @@index([tenant_id, event_type, created_at])
   @@index([tenant_id, status, next_retry_at])
   @@map("webhook_deliveries")
+}
+
+// ================= PHASE 32: INSIGHTS & FRAUD SIGNALS =================
+
+enum InsightSignalType {
+  EXCESSIVE_VOIDS
+  EXCESSIVE_DISCOUNTS
+  EXCESSIVE_RETURNS
+  CASH_VARIANCE
+  AFTER_HOURS_SALES
+  LOW_MARGIN
+  DEAD_STOCK_HIGH
+  STOCKOUT_RISK
+}
+
+enum InsightAlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum InsightAlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+  DISMISSED
+}
+
+enum InsightThresholdUnit {
+  PERCENT
+  COUNT
+  PAISA
+  HOURS
+}
+
+model InsightAlertRule {
+  id                  String               @id @default(uuid()) @db.Uuid
+  tenant_id           String               @db.Uuid
+  tenant              Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  name                String               @db.VarChar(128)
+  signal_type         InsightSignalType
+  is_enabled          Boolean              @default(true)
+  severity            InsightAlertSeverity @default(MEDIUM)
+  threshold_value     Decimal              @db.Decimal(14, 2)
+  threshold_unit      InsightThresholdUnit
+  lookback_days       Int                  @default(7)
+  business_start_hour Int?
+  business_end_hour   Int?
+  notify_email        Boolean              @default(true)
+  created_by          String?              @db.Uuid
+  created_at          DateTime             @default(now()) @db.Timestamptz
+  updated_at          DateTime             @updatedAt @db.Timestamptz
+
+  alerts              InsightAlert[]
+
+  @@index([tenant_id, is_enabled])
+  @@index([tenant_id, signal_type])
+  @@map("insight_alert_rules")
+}
+
+model InsightAlert {
+  id              String               @id @default(uuid()) @db.Uuid
+  tenant_id       String               @db.Uuid
+  tenant          Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  rule_id         String?              @db.Uuid
+  rule            InsightAlertRule?    @relation(fields: [rule_id], references: [id], onDelete: SetNull)
+  branch_id       String?              @db.Uuid
+  branch          Branch?              @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  cashier_id      String?              @db.Uuid
+  cashier         User?                @relation(fields: [cashier_id], references: [id], onDelete: SetNull)
+  signal_type     InsightSignalType
+  severity        InsightAlertSeverity
+  status          InsightAlertStatus   @default(OPEN)
+  title           String               @db.VarChar(255)
+  message         String               @db.Text
+  metric_value    Decimal              @db.Decimal(14, 2)
+  threshold_value Decimal              @db.Decimal(14, 2)
+  fingerprint     String               @db.VarChar(160)
+  metadata        Json?
+  acknowledged_by String?              @db.Uuid
+  acknowledged_at DateTime?            @db.Timestamptz
+  resolved_by     String?              @db.Uuid
+  resolved_at     DateTime?            @db.Timestamptz
+  resolution_note String?              @db.VarChar(500)
+  created_at      DateTime             @default(now()) @db.Timestamptz
+  updated_at      DateTime             @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, status, created_at])
+  @@index([tenant_id, signal_type, status])
+  @@index([tenant_id, cashier_id])
+  @@index([tenant_id, fingerprint])
+  @@map("insight_alerts")
 }

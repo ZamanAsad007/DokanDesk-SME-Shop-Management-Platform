@@ -105,6 +105,10 @@ export const Permission = {
   // Public API, API Keys & Webhooks (Phase 31)
   API_KEYS_MANAGE: 'api_keys.manage',
   WEBHOOKS_MANAGE: 'webhooks.manage',
+
+  // Insights & Fraud Signals (Phase 32)
+  INSIGHTS_VIEW: 'insights.view',
+  INSIGHTS_MANAGE: 'insights.manage',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -161,6 +165,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.COMMERCE_MANAGE,
     Permission.COURIER_MANAGE,
     Permission.COD_RECONCILE,
+    Permission.INSIGHTS_VIEW,
+    Permission.INSIGHTS_MANAGE,
   ],
 
   [Role.CASHIER]: [
@@ -200,6 +206,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.ACCOUNTING_CLOSE_PERIOD,
     Permission.COMMERCE_VIEW,
     Permission.COD_RECONCILE,
+    Permission.INSIGHTS_VIEW,
   ],
 
   [Role.STOREKEEPER]: [
@@ -218,6 +225,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.HR_ATTENDANCE,
     Permission.COMMERCE_VIEW,
     Permission.COURIER_MANAGE,
+    Permission.INSIGHTS_VIEW,
   ],
 };
 
