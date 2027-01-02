@@ -82,6 +82,8 @@ export const enTranslations = {
       auditLogs: 'Audit Logs',
       jobsReconciliation: 'Jobs & Reconciliation',
       apiKeysWebhooks: 'API Keys & Webhooks',
+      approvals: 'Approvals Inbox',
+      securitySettings: 'Security & 2FA',
       superAdmin: 'Super-Admin Console',
     },
   },

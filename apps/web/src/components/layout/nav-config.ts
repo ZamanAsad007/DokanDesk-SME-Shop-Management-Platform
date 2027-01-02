@@ -93,6 +93,12 @@ export const NAV_GROUPS: NavGroup[] = [
           Permission.REPORTS_STOCK,
         ],
       },
+      {
+        label: 'Approvals Inbox',
+        labelKey: 'nav.items.approvals',
+        to: '/approvals',
+        icon: ClipboardCheck,
+      },
     ],
   },
   {
@@ -453,6 +459,12 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/settings/integrations',
         icon: KeyRound,
         anyPermission: [Permission.API_KEYS_MANAGE, Permission.WEBHOOKS_MANAGE],
+      },
+      {
+        label: 'Security & 2FA',
+        labelKey: 'nav.items.securitySettings',
+        to: '/settings/security',
+        icon: ShieldAlert,
       },
     ],
   },

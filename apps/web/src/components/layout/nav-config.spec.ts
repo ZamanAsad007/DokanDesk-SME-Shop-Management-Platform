@@ -51,6 +51,8 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Audit Logs');
     expect(labels).toContain('Jobs & Reconciliation');
     expect(labels).toContain('API Keys & Webhooks');
+    expect(labels).toContain('Approvals Inbox');
+    expect(labels).toContain('Security & 2FA');
     expect(labels).not.toContain('Super-Admin Console');
   });
 

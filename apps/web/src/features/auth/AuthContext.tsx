@@ -11,7 +11,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Permission } from '@dokandesk/shared';
 import { authApi } from '@/lib/endpoints';
 import { getStoredTokens, onAuthFailure, setStoredTokens } from '@/lib/api-client';
-import type { AuthUser, BranchSummary, TenantSummary } from '@/lib/types';
+import type { AuthResponse, AuthUser, BranchSummary, TenantSummary } from '@/lib/types';
 
 const BRANCH_STORAGE_KEY = 'dokandesk_active_branch_id';
 
@@ -23,7 +23,12 @@ interface AuthContextValue {
   setActiveBranchId: (branchId: string) => void;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (input: { email: string; password: string; tenantSlug?: string }) => Promise<void>;
+  login: (input: {
+    email: string;
+    password: string;
+    tenantSlug?: string;
+  }) => Promise<{ requiresTwoFactor: true; challengeToken: string; email: string } | { requiresTwoFactor: false }>;
+  verifyTwoFactorLogin: (input: { challengeToken: string; code: string }) => Promise<void>;
   demoLogin: (role: 'OWNER' | 'MANAGER' | 'CASHIER') => Promise<void>;
   registerShop: (input: {
     shopName: string;
@@ -95,6 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         role: me.role,
         status: me.status,
         isSuperAdmin: me.isSuperAdmin,
+        totpEnabled: me.totpEnabled,
+        totpEligible: me.totpEligible,
         permissions: me.permissions,
         branches: me.branches,
       });
@@ -117,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshProfile, clearSession]);
 
   const applyAuthSession = useCallback(
-    async (res: Awaited<ReturnType<typeof authApi.login>>) => {
+    async (res: AuthResponse) => {
       setStoredTokens(res.tokens);
       const userBranches = res.user.branches ?? [];
       setUser(res.user);
@@ -136,6 +143,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (input: { email: string; password: string; tenantSlug?: string }) => {
       const res = await authApi.login(input);
+      if ('requiresTwoFactor' in res && res.requiresTwoFactor) {
+        return {
+          requiresTwoFactor: true as const,
+          challengeToken: res.challengeToken,
+          email: res.user.email,
+        };
+      }
+      await applyAuthSession(res as Awaited<ReturnType<typeof authApi.demoLogin>>);
+      return { requiresTwoFactor: false as const };
+    },
+    [applyAuthSession],
+  );
+
+  const verifyTwoFactorLogin = useCallback(
+    async (input: { challengeToken: string; code: string }) => {
+      const res = await authApi.verifyTwoFactorLogin(input);
       await applyAuthSession(res);
     },
     [applyAuthSession],
@@ -208,6 +231,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       isAuthenticated: Boolean(user && tenant),
       login,
+      verifyTwoFactorLogin,
       demoLogin,
       registerShop,
       logout,
@@ -223,6 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveBranchId,
       isLoading,
       login,
+      verifyTwoFactorLogin,
       demoLogin,
       registerShop,
       logout,

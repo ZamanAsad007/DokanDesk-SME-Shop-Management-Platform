@@ -77,16 +77,33 @@ export interface AuthUser {
   role: Role;
   status?: string;
   isSuperAdmin?: boolean;
+  totpEnabled?: boolean;
+  totpEligible?: boolean;
   permissions: readonly Permission[];
   branches?: BranchSummary[];
 }
 
 export interface AuthResponse {
+  requiresTwoFactor?: false;
+  sessionId?: string | null;
   tenant: TenantSummary;
   branch?: BranchSummary;
   user: AuthUser;
   tokens: AuthTokens;
 }
+
+export interface TwoFactorLoginChallengeResponse {
+  requiresTwoFactor: true;
+  challengeToken: string;
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    role: Role;
+  };
+}
+
+export type LoginResponse = AuthResponse | TwoFactorLoginChallengeResponse;
 
 export interface MeResponse extends AuthUser {
   tenant: TenantSummary;
@@ -1223,6 +1240,7 @@ export interface AuditLogItem {
   entityId: string;
   oldValues: Record<string, unknown> | null;
   newValues: Record<string, unknown> | null;
+  diffs?: import('@dokandesk/shared').AuditFieldDiff[];
   ipAddress: string | null;
   createdAt: string;
 }
@@ -3335,6 +3353,135 @@ export interface InsightAlertRecord {
   acknowledgedAt: string | null;
   resolvedAt: string | null;
   resolutionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ================= PHASE 33: SECURITY+, SESSIONS, APPROVALS & RETENTION =================
+
+export interface TwoFactorStatusResponse {
+  eligible: boolean;
+  enabled: boolean;
+  verifiedAt: string | null;
+  remainingRecoveryCodesCount: number;
+}
+
+export interface TwoFactorSetupResponse {
+  secret: string;
+  otpauthUri: string;
+  qrSvg: string;
+}
+
+export interface UserSessionItem {
+  id: string;
+  deviceName: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  lastActiveAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  revokedReason: string | null;
+  createdAt: string;
+  isActive: boolean;
+  isCurrent: boolean;
+}
+
+export interface ApprovalRuleRecord {
+  id: string;
+  tenantId: string;
+  name: string;
+  actionType: import('@dokandesk/shared').ApprovalActionType;
+  isEnabled: boolean;
+  thresholdValue: number;
+  thresholdOperator: import('@dokandesk/shared').ApprovalThresholdOperator;
+  approverRoles: Role[];
+  description: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApprovalRequestRecord {
+  id: string;
+  tenantId: string;
+  ruleId: string | null;
+  rule: {
+    id: string;
+    name: string;
+    thresholdValue: number;
+    thresholdOperator: string;
+  } | null;
+  branchId: string | null;
+  actionType: import('@dokandesk/shared').ApprovalActionType;
+  status: import('@dokandesk/shared').ApprovalRequestStatus;
+  entityType: string;
+  entityId: string | null;
+  title: string;
+  reason: string | null;
+  metricValue: number;
+  thresholdValue: number;
+  payload: Record<string, unknown>;
+  beforeSnapshot: Record<string, unknown> | null;
+  requestedBy: string;
+  requester: { id: string; name: string; email: string; role: Role } | null;
+  requestedAt: string;
+  reviewedBy: string | null;
+  reviewer: { id: string; name: string; email: string; role: Role } | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  executedAt: string | null;
+  executionResult: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApprovalNotificationRecord {
+  id: string;
+  approvalRequestId: string;
+  type: string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+  approvalRequest: {
+    id: string;
+    actionType: string;
+    status: string;
+    title: string;
+    metricValue: number;
+  } | null;
+}
+
+export interface RetentionSettingsResponse {
+  auditLogRetentionDays: number;
+  notificationLogRetentionDays: number;
+  sessionRetentionDays: number;
+  inactiveCustomerRetentionDays: number | null;
+  lastRetentionCleanupAt: string | null;
+  stats: {
+    totalAuditLogs: number;
+    totalNotificationLogs: number;
+    purgableNotificationLogs: number;
+    purgableSessions: number;
+  };
+}
+
+export interface TenantDeletionRequestRecord {
+  id: string;
+  tenantId: string;
+  requestedBy: string;
+  requester: { id: string; name: string; email: string; role: Role } | null;
+  status: 'PENDING' | 'SCHEDULED' | 'CANCELLED' | 'COMPLETED';
+  reason: string;
+  gracePeriodDays: number;
+  scheduledFor: string;
+  exportGeneratedAt: string | null;
+  cancelledBy: string | null;
+  cancelledAt: string | null;
+  cancellationReason: string | null;
+  completedBy: string | null;
+  completedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -176,7 +176,55 @@ import type {
 
 export const authApi = {
   login: (data: { email: string; password: string; tenantSlug?: string }) =>
-    apiRequest<AuthResponse>('/auth/login', { method: 'POST', body: data, skipAuth: true }),
+    apiRequest<import('./types').LoginResponse>('/auth/login', {
+      method: 'POST',
+      body: data,
+      skipAuth: true,
+    }),
+
+  verifyTwoFactorLogin: (data: { challengeToken: string; code: string }) =>
+    apiRequest<AuthResponse>('/auth/2fa/verify-login', {
+      method: 'POST',
+      body: data,
+      skipAuth: true,
+    }),
+
+  getTwoFactorStatus: () =>
+    apiRequest<import('./types').TwoFactorStatusResponse>('/auth/2fa/status'),
+
+  setupTwoFactor: () =>
+    apiRequest<import('./types').TwoFactorSetupResponse>('/auth/2fa/setup', { method: 'POST' }),
+
+  verifyTwoFactorSetup: (code: string) =>
+    apiRequest<{ enabled: boolean; verifiedAt: string; recoveryCodes: string[] }>(
+      '/auth/2fa/verify-setup',
+      { method: 'POST', body: { code } },
+    ),
+
+  regenerateRecoveryCodes: (code: string) =>
+    apiRequest<{ recoveryCodes: string[] }>('/auth/2fa/recovery-codes/regenerate', {
+      method: 'POST',
+      body: { code },
+    }),
+
+  disableTwoFactor: (data: { password: string; code: string }) =>
+    apiRequest<{ enabled: boolean }>('/auth/2fa/disable', {
+      method: 'POST',
+      body: data,
+    }),
+
+  listSessions: () => apiRequest<import('./types').UserSessionItem[]>('/auth/sessions'),
+
+  revokeSession: (sessionId: string) =>
+    apiRequest<{ success: boolean; sessionId: string; revokedReason: string }>(
+      `/auth/sessions/${sessionId}`,
+      { method: 'DELETE' },
+    ),
+
+  revokeOtherSessions: () =>
+    apiRequest<{ success: boolean; revokedCount: number }>('/auth/sessions/revoke-others', {
+      method: 'POST',
+    }),
 
   demoLogin: (role: 'OWNER' | 'MANAGER' | 'CASHIER') =>
     apiRequest<AuthResponse>('/auth/demo-login', {
@@ -1082,9 +1130,150 @@ export const platformApi = {
   ) =>
     apiRequest<{ items: AuditLogItem[]; meta: PaginationMeta }>('/platform/audit-logs', { query }),
 
+  exportAuditLogs: (
+    query: {
+      format: 'csv' | 'json';
+      action?: string;
+      entityType?: string;
+      startDate?: string;
+      endDate?: string;
+      search?: string;
+    },
+  ) => apiDownloadBlob('/platform/audit-logs/export', { query }),
+
   getSubscription: () => apiRequest<SubscriptionSummary>('/platform/subscription'),
 
   downloadBackupZip: () => apiDownloadBlob('/platform/backup'),
+
+  downloadDataExportZip: () => apiDownloadBlob('/platform/data-export'),
+
+  getRetentionSettings: () =>
+    apiRequest<import('./types').RetentionSettingsResponse>('/platform/retention'),
+
+  updateRetentionSettings: (data: {
+    auditLogRetentionDays?: number;
+    notificationLogRetentionDays?: number;
+    sessionRetentionDays?: number;
+    inactiveCustomerRetentionDays?: number | null;
+  }) =>
+    apiRequest<import('./types').RetentionSettingsResponse>('/platform/retention', {
+      method: 'PATCH',
+      body: data,
+    }),
+
+  runRetentionCleanup: () =>
+    apiRequest<{ executedAt: string; deletedCounts: Record<string, number> }>(
+      '/platform/retention/run',
+      { method: 'POST' },
+    ),
+
+  listDeletionRequests: () =>
+    apiRequest<import('./types').TenantDeletionRequestRecord[]>('/platform/deletion-requests'),
+
+  createDeletionRequest: (data: {
+    reason: string;
+    confirmationPhrase: string;
+    gracePeriodDays?: number;
+    totpCode?: string;
+  }) =>
+    apiRequest<import('./types').TenantDeletionRequestRecord>('/platform/deletion-requests', {
+      method: 'POST',
+      body: data,
+    }),
+
+  cancelDeletionRequest: (id: string, reason?: string) =>
+    apiRequest<import('./types').TenantDeletionRequestRecord>(
+      `/platform/deletion-requests/${id}/cancel`,
+      { method: 'POST', body: { reason } },
+    ),
+};
+
+export const approvalsApi = {
+  listRules: () => apiRequest<import('./types').ApprovalRuleRecord[]>('/approvals/rules'),
+
+  createRule: (data: {
+    name: string;
+    actionType: import('@dokandesk/shared').ApprovalActionType;
+    isEnabled?: boolean;
+    thresholdValue: number;
+    thresholdOperator?: import('@dokandesk/shared').ApprovalThresholdOperator;
+    approverRoles?: Role[];
+    description?: string;
+  }) =>
+    apiRequest<import('./types').ApprovalRuleRecord>('/approvals/rules', {
+      method: 'POST',
+      body: data,
+    }),
+
+  updateRule: (
+    id: string,
+    data: {
+      name?: string;
+      isEnabled?: boolean;
+      thresholdValue?: number;
+      thresholdOperator?: import('@dokandesk/shared').ApprovalThresholdOperator;
+      approverRoles?: Role[];
+      description?: string | null;
+    },
+  ) =>
+    apiRequest<import('./types').ApprovalRuleRecord>(`/approvals/rules/${id}`, {
+      method: 'PATCH',
+      body: data,
+    }),
+
+  deleteRule: (id: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(`/approvals/rules/${id}`, {
+      method: 'DELETE',
+    }),
+
+  listRequests: (
+    query: {
+      status?: import('@dokandesk/shared').ApprovalRequestStatus;
+      actionType?: import('@dokandesk/shared').ApprovalActionType;
+      mine?: boolean;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) =>
+    apiRequest<{ items: import('./types').ApprovalRequestRecord[]; meta: PaginationMeta }>(
+      '/approvals/requests',
+      { query },
+    ),
+
+  approveRequest: (id: string, note?: string) =>
+    apiRequest<{
+      request: import('./types').ApprovalRequestRecord;
+      alreadyProcessed: boolean;
+      executed: boolean;
+    }>(`/approvals/requests/${id}/approve`, { method: 'POST', body: { note } }),
+
+  rejectRequest: (id: string, note?: string) =>
+    apiRequest<import('./types').ApprovalRequestRecord>(`/approvals/requests/${id}/reject`, {
+      method: 'POST',
+      body: { note },
+    }),
+
+  cancelRequest: (id: string) =>
+    apiRequest<import('./types').ApprovalRequestRecord>(`/approvals/requests/${id}/cancel`, {
+      method: 'POST',
+    }),
+
+  listNotifications: (unreadOnly = false) =>
+    apiRequest<{
+      items: import('./types').ApprovalNotificationRecord[];
+      unreadCount: number;
+    }>('/approvals/notifications', { query: unreadOnly ? { unreadOnly: true } : {} }),
+
+  markNotificationRead: (id: string) =>
+    apiRequest<{ id: string; isRead: boolean; readAt: string }>(
+      `/approvals/notifications/${id}/read`,
+      { method: 'POST' },
+    ),
+
+  markAllNotificationsRead: () =>
+    apiRequest<{ updatedCount: number }>('/approvals/notifications/read-all', {
+      method: 'POST',
+    }),
 };
 
 export const jobsApi = {

@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Store } from 'lucide-react';
+import { ShieldCheck, Store } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatApiError } from '@/lib/api-client';
@@ -28,10 +28,14 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export function LoginPage() {
-  const { isAuthenticated, login, demoLogin } = useAuth();
+  const { isAuthenticated, login, verifyTwoFactorLogin, demoLogin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [submitting, setSubmitting] = useState(false);
+  const [challenge, setChallenge] = useState<{ challengeToken: string; email: string } | null>(
+    null,
+  );
+  const [twoFactorCode, setTwoFactorCode] = useState('');
   const [demoRoleLoading, setDemoRoleLoading] = useState<'OWNER' | 'MANAGER' | 'CASHIER' | null>(
     null,
   );
@@ -55,15 +59,39 @@ export function LoginPage() {
   const onSubmit = async (values: LoginFormValues) => {
     setSubmitting(true);
     try {
-      await login({
+      const result = await login({
         email: values.email,
         password: values.password,
         tenantSlug: values.tenantSlug || undefined,
       });
+      if (result && result.requiresTwoFactor) {
+        setChallenge({ challengeToken: result.challengeToken, email: result.email });
+        setTwoFactorCode('');
+        toast.info('Enter your 6-digit authenticator code or recovery code');
+        return;
+      }
       toast.success('Signed in successfully');
       navigate(fromPath, { replace: true });
     } catch (err) {
       toast.error(formatApiError(err, 'Unable to sign in'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const onVerifyTwoFactor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!challenge || !twoFactorCode.trim()) return;
+    setSubmitting(true);
+    try {
+      await verifyTwoFactorLogin({
+        challengeToken: challenge.challengeToken,
+        code: twoFactorCode.trim(),
+      });
+      toast.success('Two-factor verification complete');
+      navigate(fromPath, { replace: true });
+    } catch (err) {
+      toast.error(formatApiError(err, 'Invalid authentication or recovery code'));
     } finally {
       setSubmitting(false);
     }
@@ -93,73 +121,122 @@ export function LoginPage() {
           <p className="text-sm text-muted-foreground">Multi-tenant SME Shop Management Platform</p>
         </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Sign in to your shop</CardTitle>
-            <CardDescription>Enter your account credentials to continue.</CardDescription>
-          </CardHeader>
-          <form onSubmit={form.handleSubmit(onSubmit)}>
-            <CardContent className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="cashier@demo-shop.test"
-                  {...form.register('email')}
-                />
-                {form.formState.errors.email ? (
-                  <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
-                ) : null}
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password">Password</Label>
-                  <Link to="/forgot-password" className="text-xs text-primary hover:underline">
-                    Forgot password?
-                  </Link>
+        {challenge ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-primary" />
+                Two-Factor Verification
+              </CardTitle>
+              <CardDescription>
+                Enter the 6-digit code from your authenticator app or a one-time recovery code for{' '}
+                <span className="font-medium text-foreground">{challenge.email}</span>.
+              </CardDescription>
+            </CardHeader>
+            <form onSubmit={onVerifyTwoFactor}>
+              <CardContent className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="totp-code">Authenticator or Recovery Code</Label>
+                  <Input
+                    id="totp-code"
+                    autoFocus
+                    placeholder="123456 or ABCD-1234"
+                    value={twoFactorCode}
+                    onChange={(e) => setTwoFactorCode(e.target.value)}
+                  />
                 </div>
-                <Input
-                  id="password"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  {...form.register('password')}
-                />
-                {form.formState.errors.password ? (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.password.message}
-                  </p>
-                ) : null}
-              </div>
+              </CardContent>
+              <CardFooter className="flex flex-col gap-2">
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={submitting || !twoFactorCode.trim()}
+                >
+                  {submitting ? 'Verifying...' : 'Verify & Sign in'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full"
+                  onClick={() => {
+                    setChallenge(null);
+                    setTwoFactorCode('');
+                  }}
+                >
+                  Back to credentials
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>Sign in to your shop</CardTitle>
+              <CardDescription>Enter your account credentials to continue.</CardDescription>
+            </CardHeader>
+            <form onSubmit={form.handleSubmit(onSubmit)}>
+              <CardContent className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="email">Email</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="cashier@demo-shop.test"
+                    {...form.register('email')}
+                  />
+                  {form.formState.errors.email ? (
+                    <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
+                  ) : null}
+                </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="tenantSlug">
-                  Shop Slug <span className="text-xs text-muted-foreground">(optional)</span>
-                </Label>
-                <Input id="tenantSlug" placeholder="demo-shop" {...form.register('tenantSlug')} />
-              </div>
-            </CardContent>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password">Password</Label>
+                    <Link to="/forgot-password" className="text-xs text-primary hover:underline">
+                      Forgot password?
+                    </Link>
+                  </div>
+                  <Input
+                    id="password"
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    {...form.register('password')}
+                  />
+                  {form.formState.errors.password ? (
+                    <p className="text-xs text-destructive">
+                      {form.formState.errors.password.message}
+                    </p>
+                  ) : null}
+                </div>
 
-            <CardFooter className="flex flex-col gap-3">
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={submitting || Boolean(demoRoleLoading)}
-              >
-                {submitting ? 'Signing in...' : 'Sign in'}
-              </Button>
-              <p className="text-center text-xs text-muted-foreground">
-                New to DokanDesk?{' '}
-                <Link to="/register" className="font-medium text-primary hover:underline">
-                  Register a new shop
-                </Link>
-              </p>
-            </CardFooter>
-          </form>
-        </Card>
+                <div className="space-y-1.5">
+                  <Label htmlFor="tenantSlug">
+                    Shop Slug <span className="text-xs text-muted-foreground">(optional)</span>
+                  </Label>
+                  <Input id="tenantSlug" placeholder="demo-shop" {...form.register('tenantSlug')} />
+                </div>
+              </CardContent>
+
+              <CardFooter className="flex flex-col gap-3">
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={submitting || Boolean(demoRoleLoading)}
+                >
+                  {submitting ? 'Signing in...' : 'Sign in'}
+                </Button>
+                <p className="text-center text-xs text-muted-foreground">
+                  New to DokanDesk?{' '}
+                  <Link to="/register" className="font-medium text-primary hover:underline">
+                    Register a new shop
+                  </Link>
+                </p>
+              </CardFooter>
+            </form>
+          </Card>
+        )}
 
         {isDemoLoginEnabled ? (
           <Card>
