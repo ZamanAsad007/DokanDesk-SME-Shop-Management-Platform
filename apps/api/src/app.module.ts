@@ -29,6 +29,8 @@ import { CommerceModule } from './commerce/commerce.module.js';
 import { WebhooksCoreModule } from './integrations/webhooks-core.module.js';
 import { IntegrationsModule } from './integrations/integrations.module.js';
 import { InsightsModule } from './insights/insights.module.js';
+import { ApprovalsCoreModule } from './approvals/approvals-core.module.js';
+import { ApprovalsModule } from './approvals/approvals.module.js';
 import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
 import {
   GLOBAL_THROTTLE_LIMIT,
@@ -72,6 +74,8 @@ import {
     WebhooksCoreModule,
     IntegrationsModule,
     InsightsModule,
+    ApprovalsCoreModule,
+    ApprovalsModule,
   ],
   controllers: [],
   providers: [

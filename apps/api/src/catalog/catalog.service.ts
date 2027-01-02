@@ -6,20 +6,23 @@ import {
   Inject,
   Optional,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { PlanLimitsService } from '../common/platform/plan-limits.service.js';
+import { ApprovalsCoreService } from '../approvals/approvals-core.service.js';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/categories.dto.js';
 import { CreateBrandDto, UpdateBrandDto } from './dto/brands.dto.js';
 import { CreateUnitDto, CreateUnitConversionDto } from './dto/units.dto.js';
 import { CreateProductDto, UpdateProductDto, ProductQueryInput } from './dto/products.dto.js';
 import { CreateVariantDto } from './dto/variants.dto.js';
-import { ApiErrorCode } from '@dokandesk/shared';
+import { ApiErrorCode, ApprovalActionType, computeAuditDiffs } from '@dokandesk/shared';
 
 @Injectable()
 export class CatalogService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Optional() @Inject(PlanLimitsService) private readonly planLimits?: PlanLimitsService,
+    @Optional() @Inject(ApprovalsCoreService) private readonly approvalsCore?: ApprovalsCoreService,
   ) {}
 
   // ================= CATEGORIES =================
@@ -740,65 +743,172 @@ export class CatalogService {
       (dto.sellingPricePaisa !== undefined &&
         BigInt(dto.sellingPricePaisa) !== product.selling_price);
 
-    await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.product.update({
-        where: { id },
-        data: {
-          ...(dto.name !== undefined ? { name: dto.name } : {}),
-          ...(dto.sku !== undefined ? { sku: dto.sku } : {}),
-          ...(dto.barcode !== undefined ? { barcode: dto.barcode } : {}),
-          ...(dto.description !== undefined ? { description: dto.description } : {}),
-          ...(dto.categoryId !== undefined ? { category_id: dto.categoryId } : {}),
-          ...(dto.brandId !== undefined ? { brand_id: dto.brandId } : {}),
-          ...(dto.unitId !== undefined ? { unit_id: dto.unitId } : {}),
-          ...(dto.costPricePaisa !== undefined ? { cost_price: BigInt(dto.costPricePaisa) } : {}),
-          ...(dto.sellingPricePaisa !== undefined
-            ? { selling_price: BigInt(dto.sellingPricePaisa) }
-            : {}),
-          ...(dto.mrpPaisa !== undefined
-            ? { mrp: dto.mrpPaisa ? BigInt(dto.mrpPaisa) : null }
-            : {}),
-          ...(dto.vatRatePercent !== undefined ? { vat_rate_percent: dto.vatRatePercent } : {}),
-          ...(dto.reorderLevel !== undefined ? { reorder_level: dto.reorderLevel } : {}),
-          ...(dto.imageUrl !== undefined ? { image_url: dto.imageUrl } : {}),
-          ...(dto.isSerialTracked !== undefined
-            ? { is_serial_tracked: dto.isSerialTracked }
-            : {}),
-          ...(dto.warrantyMonths !== undefined ? { warranty_months: dto.warrantyMonths } : {}),
-          ...(dto.warrantyTerms !== undefined ? { warranty_terms: dto.warrantyTerms } : {}),
-          ...(dto.isActive !== undefined ? { is_active: dto.isActive } : {}),
-        },
-      });
+    if (priceChanged && this.approvalsCore) {
+      const oldCost = Number(product.cost_price);
+      const newCost = dto.costPricePaisa !== undefined ? Number(dto.costPricePaisa) : oldCost;
+      const oldSell = Number(product.selling_price);
+      const newSell = dto.sellingPricePaisa !== undefined ? Number(dto.sellingPricePaisa) : oldSell;
 
-      if (priceChanged) {
-        await tx.priceHistory.create({
-          data: {
-            tenant_id: tenantId,
-            product_id: id,
-            old_cost_price: product.cost_price,
-            new_cost_price: updated.cost_price,
-            old_selling_price: product.selling_price,
-            new_selling_price: updated.selling_price,
-            change_reason: dto.priceChangeReason || 'Price update',
-            changed_by: userId,
+      const costPct =
+        oldCost > 0
+          ? Math.abs((newCost - oldCost) / oldCost) * 100
+          : newCost !== oldCost
+            ? 100
+            : 0;
+      const sellPct =
+        oldSell > 0
+          ? Math.abs((newSell - oldSell) / oldSell) * 100
+          : newSell !== oldSell
+            ? 100
+            : 0;
+      const maxChangePct = Number(Math.max(costPct, sellPct).toFixed(2));
+
+      const rule = await this.approvalsCore.findMatchingRule(
+        tenantId,
+        ApprovalActionType.PRICE_CHANGE,
+        maxChangePct,
+      );
+      if (rule) {
+        const approvalRequest = await this.approvalsCore.createPendingRequest({
+          tenantId,
+          rule,
+          actionType: ApprovalActionType.PRICE_CHANGE,
+          entityType: 'Product',
+          entityId: id,
+          title: `Price change for ${product.name} (${maxChangePct}%)`,
+          reason: dto.priceChangeReason || 'Product price update',
+          metricValue: maxChangePct,
+          payload: { productId: id, dto },
+          beforeSnapshot: {
+            name: product.name,
+            sku: product.sku,
+            costPricePaisa: oldCost,
+            sellingPricePaisa: oldSell,
+            mrpPaisa: product.mrp ? Number(product.mrp) : null,
           },
+          requestedBy: userId,
         });
-      }
 
-      await tx.auditLog.create({
-        data: {
-          tenant_id: tenantId,
-          user_id: userId,
-          action: 'UPDATE_PRODUCT',
-          entity_type: 'Product',
-          entity_id: id,
-          old_values: { name: product.name, sku: product.sku },
-          new_values: { name: updated.name, sku: updated.sku },
-        },
-      });
-    });
+        return {
+          requiresApproval: true,
+          status: 'PENDING_APPROVAL',
+          approvalRequest,
+        };
+      }
+    }
+
+    await this.prisma.$transaction((tx) =>
+      this.executeProductUpdateInTx(tx, tenantId, userId, id, product, dto),
+    );
 
     return this.getProduct(tenantId, id);
+  }
+
+  async executeApprovedPriceChangeInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    actorUserId: string,
+    productId: string,
+    dto: UpdateProductDto,
+  ) {
+    const product = await tx.product.findFirst({
+      where: { id: productId, tenant_id: tenantId },
+    });
+    if (!product) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Product not found',
+      });
+    }
+    return this.executeProductUpdateInTx(tx, tenantId, actorUserId, productId, product, dto);
+  }
+
+  private async executeProductUpdateInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    userId: string,
+    id: string,
+    product: any,
+    dto: UpdateProductDto,
+  ) {
+    const priceChanged =
+      (dto.costPricePaisa !== undefined && BigInt(dto.costPricePaisa) !== product.cost_price) ||
+      (dto.sellingPricePaisa !== undefined &&
+        BigInt(dto.sellingPricePaisa) !== product.selling_price);
+
+    const updated = await tx.product.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.sku !== undefined ? { sku: dto.sku } : {}),
+        ...(dto.barcode !== undefined ? { barcode: dto.barcode } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.categoryId !== undefined ? { category_id: dto.categoryId } : {}),
+        ...(dto.brandId !== undefined ? { brand_id: dto.brandId } : {}),
+        ...(dto.unitId !== undefined ? { unit_id: dto.unitId } : {}),
+        ...(dto.costPricePaisa !== undefined ? { cost_price: BigInt(dto.costPricePaisa) } : {}),
+        ...(dto.sellingPricePaisa !== undefined
+          ? { selling_price: BigInt(dto.sellingPricePaisa) }
+          : {}),
+        ...(dto.mrpPaisa !== undefined
+          ? { mrp: dto.mrpPaisa ? BigInt(dto.mrpPaisa) : null }
+          : {}),
+        ...(dto.vatRatePercent !== undefined ? { vat_rate_percent: dto.vatRatePercent } : {}),
+        ...(dto.reorderLevel !== undefined ? { reorder_level: dto.reorderLevel } : {}),
+        ...(dto.imageUrl !== undefined ? { image_url: dto.imageUrl } : {}),
+        ...(dto.isSerialTracked !== undefined ? { is_serial_tracked: dto.isSerialTracked } : {}),
+        ...(dto.warrantyMonths !== undefined ? { warranty_months: dto.warrantyMonths } : {}),
+        ...(dto.warrantyTerms !== undefined ? { warranty_terms: dto.warrantyTerms } : {}),
+        ...(dto.isActive !== undefined ? { is_active: dto.isActive } : {}),
+      },
+    });
+
+    if (priceChanged) {
+      await tx.priceHistory.create({
+        data: {
+          tenant_id: tenantId,
+          product_id: id,
+          old_cost_price: product.cost_price,
+          new_cost_price: updated.cost_price,
+          old_selling_price: product.selling_price,
+          new_selling_price: updated.selling_price,
+          change_reason: dto.priceChangeReason || 'Price update',
+          changed_by: userId,
+        },
+      });
+    }
+
+    const oldValues = {
+      name: product.name,
+      sku: product.sku,
+      costPricePaisa: Number(product.cost_price),
+      sellingPricePaisa: Number(product.selling_price),
+      mrpPaisa: product.mrp ? Number(product.mrp) : null,
+      isActive: product.is_active,
+    };
+    const newValues = {
+      name: updated.name,
+      sku: updated.sku,
+      costPricePaisa: Number(updated.cost_price),
+      sellingPricePaisa: Number(updated.selling_price),
+      mrpPaisa: updated.mrp ? Number(updated.mrp) : null,
+      isActive: updated.is_active,
+    };
+
+    await tx.auditLog.create({
+      data: {
+        tenant_id: tenantId,
+        user_id: userId,
+        action: 'UPDATE_PRODUCT',
+        entity_type: 'Product',
+        entity_id: id,
+        old_values: oldValues,
+        new_values: newValues,
+        field_diffs: computeAuditDiffs(oldValues, newValues) as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return updated;
   }
 
   async deleteProduct(tenantId: string, userId: string, id: string) {
