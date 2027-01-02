@@ -50,6 +50,8 @@ export const TENANT_SCOPED_MODELS: readonly Prisma.ModelName[] = [
   'ApiKey',
   'WebhookEndpoint',
   'WebhookDelivery',
+  'InsightAlertRule',
+  'InsightAlert',
 ] as const;
 
 /**

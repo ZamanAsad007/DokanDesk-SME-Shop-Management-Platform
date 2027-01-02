@@ -39,6 +39,7 @@ export const bnTranslations = {
       dashboard: 'ড্যাশবোর্ড',
       posTerminal: 'পিওএস টার্মিনাল',
       reportsHub: 'রিপোর্ট হাব',
+      insights: 'ইনসাইটস ও ফ্রড সিগন্যাল',
       expenses: 'খরচসমূহ',
       moneyAccounts: 'অ্যাকাউন্টস',
       cashBook: 'ক্যাশ বুক ও লাভ-ক্ষতি',

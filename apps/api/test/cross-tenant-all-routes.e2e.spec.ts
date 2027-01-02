@@ -769,6 +769,13 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/integrations/api-keys',
       '/api/v1/integrations/webhooks/endpoints',
       '/api/v1/integrations/webhooks/deliveries',
+      '/api/v1/insights/abc',
+      '/api/v1/insights/margins',
+      '/api/v1/insights/stock-aging',
+      '/api/v1/insights/basket',
+      '/api/v1/insights/forecast',
+      '/api/v1/insights/anomalies',
+      '/api/v1/insights/alerts',
     ];
     for (const url of reportRoutes) {
       const res = await request(server).get(url).set(beta);

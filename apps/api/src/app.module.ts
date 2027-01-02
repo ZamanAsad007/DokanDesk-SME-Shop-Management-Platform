@@ -28,6 +28,7 @@ import { HrModule } from './hr/hr.module.js';
 import { CommerceModule } from './commerce/commerce.module.js';
 import { WebhooksCoreModule } from './integrations/webhooks-core.module.js';
 import { IntegrationsModule } from './integrations/integrations.module.js';
+import { InsightsModule } from './insights/insights.module.js';
 import { TenantMiddleware } from './common/tenancy/tenant.middleware.js';
 import {
   GLOBAL_THROTTLE_LIMIT,
@@ -70,6 +71,7 @@ import {
     CommerceModule,
     WebhooksCoreModule,
     IntegrationsModule,
+    InsightsModule,
   ],
   controllers: [],
   providers: [

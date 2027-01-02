@@ -39,6 +39,7 @@ import { SalesHistoryPage } from '@/pages/sales/SalesHistoryPage';
 import { SaleDetailPage } from '@/pages/sales/SaleDetailPage';
 import { ShiftsPage } from '@/pages/shifts/ShiftsPage';
 import { ReportsHubPage } from '@/pages/reports/ReportsHubPage';
+import { InsightsPage } from '@/pages/insights/InsightsPage';
 import { ExpensesPage } from '@/pages/accounts/ExpensesPage';
 import { AccountsPage } from '@/pages/accounts/AccountsPage';
 import { CashBookPage } from '@/pages/accounts/CashBookPage';
@@ -121,6 +122,22 @@ export function AppRoutes() {
               ]}
             >
               <ReportsHubPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/insights"
+          element={
+            <ProtectedRoute
+              anyPermission={[
+                Permission.INSIGHTS_VIEW,
+                Permission.REPORTS_ALL,
+                Permission.REPORTS_FINANCIAL,
+                Permission.REPORTS_STOCK,
+              ]}
+            >
+              <InsightsPage />
             </ProtectedRoute>
           }
         />

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ForbiddenException, Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { Prisma } from '@prisma/client';
@@ -17,6 +17,7 @@ import {
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { AppLoggerService } from '../common/logger/logger.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { InsightsService } from '../insights/insights.service.js';
 
 export interface ScheduledJobPayload {
   jobType: JobType;
@@ -43,6 +44,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(AppLoggerService) private readonly logger: AppLoggerService,
+    @Optional() @Inject(InsightsService) private readonly insightsService?: InsightsService,
   ) {
     this.queueName =
       process.env.NODE_ENV === 'test'
@@ -119,6 +121,11 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         pattern: '0 2 * * *',
         payload: { jobType: JobType.RECONCILIATION, triggeredBy: 'SCHEDULED' },
       },
+      {
+        id: 'weekly-insights-digest',
+        pattern: '0 9 * * 1',
+        payload: { jobType: JobType.WEEKLY_INSIGHTS_DIGEST, triggeredBy: 'SCHEDULED' },
+      },
     ];
 
     for (const s of schedules) {
@@ -148,7 +155,9 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     const features = await this.getTenantPlanFeatures(tenantId);
 
     if (
-      (dto.jobType === JobType.DAILY_SUMMARY_EMAIL || dto.jobType === JobType.LOW_STOCK_DIGEST) &&
+      (dto.jobType === JobType.DAILY_SUMMARY_EMAIL ||
+        dto.jobType === JobType.LOW_STOCK_DIGEST ||
+        dto.jobType === JobType.WEEKLY_INSIGHTS_DIGEST) &&
       !features.scheduledNotifications
     ) {
       throw new ForbiddenException({
@@ -200,6 +209,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         return this.runDueReminders(payload.tenantId, payload.minDueDays ?? 0);
       case JobType.RECONCILIATION:
         return this.runReconciliations(payload.tenantId, payload.triggeredBy ?? 'SCHEDULED');
+      case JobType.WEEKLY_INSIGHTS_DIGEST:
+        return this.runWeeklyInsightsDigests(payload.tenantId);
       default:
         throw new Error(`Unsupported job type: ${String(payload.jobType)}`);
     }
@@ -482,6 +493,44 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     return {
       jobType: JobType.DUE_REMINDERS,
       remindersSent,
+    };
+  }
+
+  async runWeeklyInsightsDigests(tenantId?: string) {
+    if (!this.insightsService) {
+      return {
+        jobType: JobType.WEEKLY_INSIGHTS_DIGEST,
+        tenantsProcessed: 0,
+        emailsSent: 0,
+      };
+    }
+
+    const tenants = await this.prisma.tenant.findMany({
+      where: {
+        status: 'ACTIVE',
+        ...(tenantId ? { id: tenantId } : {}),
+      },
+      include: { plan: true },
+    });
+
+    let tenantsProcessed = 0;
+    let emailsSent = 0;
+
+    for (const tenant of tenants) {
+      const features = tenant.plan?.features
+        ? planFeaturesSchema.safeParse(tenant.plan.features).data ?? DEFAULT_PLAN_FEATURES
+        : DEFAULT_PLAN_FEATURES;
+      if (!features.scheduledNotifications) continue;
+
+      const res = await this.insightsService.sendWeeklyDigestForTenant(tenant.id);
+      tenantsProcessed += 1;
+      emailsSent += res.emailsSent;
+    }
+
+    return {
+      jobType: JobType.WEEKLY_INSIGHTS_DIGEST,
+      tenantsProcessed,
+      emailsSent,
     };
   }
 

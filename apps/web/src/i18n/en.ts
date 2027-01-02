@@ -39,6 +39,7 @@ export const enTranslations = {
       dashboard: 'Dashboard',
       posTerminal: 'POS Terminal',
       reportsHub: 'Reports Hub',
+      insights: 'Insights & Fraud Signals',
       expenses: 'Expenses',
       moneyAccounts: 'Money Accounts',
       cashBook: 'Cash Book & P&L',

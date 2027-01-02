@@ -32,7 +32,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/features/theme/ThemeContext';
 import { setAppLanguage } from '@/i18n';
-import { b2bApi, catalogApi, inventoryApi, promotionsApi, salesApi, tenantsApi } from '@/lib/endpoints';
+import { b2bApi, catalogApi, insightsApi, inventoryApi, promotionsApi, salesApi, tenantsApi } from '@/lib/endpoints';
 import { formatApiError } from '@/lib/api-client';
 import type { Customer, ProductListItem, PromotionPreviewResponse, SaleDetail } from '@/lib/types';
 import {
@@ -95,6 +95,23 @@ export function PosPage() {
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [expandedDiscountKey, setExpandedDiscountKey] = useState<string | null>(null);
   const [promoPreview, setPromoPreview] = useState<PromotionPreviewResponse | null>(null);
+
+  const cartProductIds = useMemo(
+    () => Array.from(new Set(cartItems.map((i) => i.productId))),
+    [cartItems],
+  );
+
+  const posSuggestionsQuery = useQuery({
+    queryKey: ['pos', 'basket-suggestions', activeBranchId, cartProductIds],
+    queryFn: () =>
+      insightsApi.getPosSuggestions({
+        branchId: activeBranchId ?? undefined,
+        productIds: cartProductIds,
+        limit: 4,
+      }),
+    enabled:
+      cartProductIds.length > 0 && typeof insightsApi?.getPosSuggestions === 'function',
+  });
 
   // Idempotency key for current checkout attempt
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
@@ -1122,6 +1139,51 @@ export function PosPage() {
               </div>
             )}
           </div>
+
+          {/* Frequently Bought Together POS Suggestions */}
+          {cartItems.length > 0 &&
+          posSuggestionsQuery.data?.suggestions &&
+          posSuggestionsQuery.data.suggestions.length > 0 ? (
+            <div
+              aria-label="Frequently bought together suggestions"
+              className="shrink-0 border-t bg-primary/5 px-4 py-2"
+            >
+              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+                <Sparkles className="h-3 w-3" />
+                <span>Frequently Bought Together</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {posSuggestionsQuery.data.suggestions.map((sug) => (
+                  <Button
+                    key={sug.productId}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1 bg-background px-2 text-xs"
+                    onClick={async () => {
+                      const localMatch = products.find((p) => p.id === sug.productId);
+                      if (localMatch) {
+                        addProductToCart(localMatch);
+                        return;
+                      }
+                      try {
+                        const fetched = await catalogApi.getProduct(sug.productId);
+                        addProductToCart(fetched);
+                      } catch (err) {
+                        toast.error(formatApiError(err, 'Failed to add suggested product'));
+                      }
+                    }}
+                  >
+                    <Plus className="h-3 w-3 text-primary" />
+                    <span className="max-w-[130px] truncate">{sug.productName}</span>
+                    <span className="text-[10px] text-muted-foreground tabular-nums">
+                      <MoneyDisplay paisa={sug.sellingPricePaisa} />
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           {/* Order Discount, Summary & Action Buttons */}
           <div className="shrink-0 space-y-3 border-t bg-muted/20 p-4">
