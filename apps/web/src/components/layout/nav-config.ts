@@ -81,6 +81,18 @@ export const NAV_GROUPS: NavGroup[] = [
           Permission.REPORTS_OWN_SHIFT,
         ],
       },
+      {
+        label: 'Insights & Fraud Signals',
+        labelKey: 'nav.items.insights',
+        to: '/insights',
+        icon: Sparkles,
+        anyPermission: [
+          Permission.INSIGHTS_VIEW,
+          Permission.REPORTS_ALL,
+          Permission.REPORTS_FINANCIAL,
+          Permission.REPORTS_STOCK,
+        ],
+      },
     ],
   },
   {

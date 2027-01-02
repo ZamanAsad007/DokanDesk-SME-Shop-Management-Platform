@@ -3069,3 +3069,272 @@ export interface WebhookDeliveryRecord {
     is_active: boolean;
   };
 }
+
+// ================= PHASE 32: INSIGHTS & FRAUD SIGNALS =================
+
+export interface AbcAnalysisItemRecord {
+  productId: string;
+  productName: string;
+  sku: string;
+  categoryName: string;
+  quantitySold: number;
+  netRevenuePaisa: number;
+  cogsPaisa: number;
+  grossProfitPaisa: number;
+  rank: number;
+  metricValue: number;
+  sharePercent: number;
+  cumulativePercent: number;
+  abcClass: 'A' | 'B' | 'C';
+  marginPercent: number;
+}
+
+export interface AbcClassSummaryRecord {
+  abcClass: 'A' | 'B' | 'C';
+  skuCount: number;
+  skuSharePercent: number;
+  metricTotal: number;
+  metricSharePercent: number;
+  netRevenuePaisa: number;
+  grossProfitPaisa: number;
+}
+
+export interface AbcAnalysisResponse {
+  metric: 'revenue' | 'profit' | 'quantity';
+  aThresholdPct: number;
+  bThresholdPct: number;
+  totalMetricValue: number;
+  totalNetRevenuePaisa: number;
+  totalGrossProfitPaisa: number;
+  items: AbcAnalysisItemRecord[];
+  summaryByClass: AbcClassSummaryRecord[];
+}
+
+export interface MarginAnalysisResponse {
+  minMarginPercent: number;
+  summary: {
+    skuCount: number;
+    totalNetRevenuePaisa: number;
+    totalCogsPaisa: number;
+    totalGrossProfitPaisa: number;
+    totalDiscountGivenPaisa: number;
+    weightedMarginPercent: number;
+    lowMarginCount: number;
+    lossMakingCount: number;
+  };
+  categories: Array<{
+    categoryName: string;
+    skuCount: number;
+    netRevenuePaisa: number;
+    cogsPaisa: number;
+    grossProfitPaisa: number;
+    marginPercent: number;
+  }>;
+  items: Array<{
+    productId: string;
+    productName: string;
+    sku: string;
+    categoryName: string;
+    quantitySold: number;
+    returnedQuantity: number;
+    grossRevenuePaisa: number;
+    discountGivenPaisa: number;
+    netRevenuePaisa: number;
+    cogsPaisa: number;
+    grossProfitPaisa: number;
+    marginPercent: number;
+    markupPercent: number;
+    returnRatePercent: number;
+    isLowMargin: boolean;
+    isLossMaking: boolean;
+  }>;
+}
+
+export interface StockAgingResponse {
+  asOfDate: string;
+  totalSkus: number;
+  totalCostValuationPaisa: number;
+  slowAndDeadValuePaisa: number;
+  buckets: Array<{
+    bucket: 'ACTIVE_0_30' | 'SLOW_31_60' | 'AGING_61_90' | 'DEAD_90_PLUS';
+    label: string;
+    skuCount: number;
+    totalUnits: number;
+    costValuationPaisa: number;
+    retailValuationPaisa: number;
+    shareOfValuePercent: number;
+  }>;
+  items: Array<{
+    productId: string;
+    productName: string;
+    sku: string;
+    categoryName: string;
+    branchId: string;
+    branchName: string;
+    currentQuantity: number;
+    costValuationPaisa: number;
+    retailValuationPaisa: number;
+    lastSoldAt: string | null;
+    neverSold: boolean;
+    daysSinceLastActivity: number;
+    agingBucket: 'ACTIVE_0_30' | 'SLOW_31_60' | 'AGING_61_90' | 'DEAD_90_PLUS';
+    velocityPerDay: number;
+    estimatedDaysToClear: number | null;
+  }>;
+}
+
+export interface BasketAnalysisResponse {
+  totalBaskets: number;
+  multiItemBaskets: number;
+  rules: Array<{
+    sourceProductId: string;
+    sourceProductName: string;
+    sourceSku: string;
+    targetProductId: string;
+    targetProductName: string;
+    targetSku: string;
+    coOccurrenceCount: number;
+    sourceCount: number;
+    targetCount: number;
+    support: number;
+    confidence: number;
+    lift: number;
+  }>;
+}
+
+export interface PosSuggestionItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  sellingPricePaisa: number;
+  currentQuantity: number;
+  isAvailable: boolean;
+  confidence: number;
+  lift: number;
+  coOccurrenceCount: number;
+  basedOnProductNames: string[];
+}
+
+export interface DemandForecastResponse {
+  asOfDate: string;
+  lookbackDays: number;
+  leadTimeDays: number;
+  safetyDays: number;
+  horizonDays: number;
+  summary: {
+    totalProducts: number;
+    reorderNeededCount: number;
+    criticalCount: number;
+    highCount: number;
+    totalEstimatedOrderCostPaisa: number;
+  };
+  items: Array<{
+    productId: string;
+    productName: string;
+    sku: string;
+    categoryName: string;
+    currentStock: number;
+    reorderPoint: number;
+    lookbackTotalUnits: number;
+    deseasonalizedDailyRate: number;
+    projectedDailyDemand: number;
+    forecastedHorizonDemand: number;
+    daysOfStockRemaining: number | null;
+    suggestedOrderQty: number;
+    estimatedOrderCostPaisa: number;
+    urgency: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'OK';
+    peakDayOfWeek: string;
+    dayOfWeekIndices: number[];
+  }>;
+}
+
+export interface CashierAnomaliesResponse {
+  periodStart: string;
+  periodEnd: string;
+  businessHours: { startHour: number; endHour: number };
+  thresholds: {
+    voidRatePercent: number;
+    voidMinCount: number;
+    discountRatePercent: number;
+    returnRatePercent: number;
+    returnMinCount: number;
+    cashVariancePaisa: number;
+    afterHoursMinCount: number;
+  };
+  peerBaselines: {
+    avgVoidRatePercent: number;
+    avgDiscountRatePercent: number;
+    avgReturnRatePercent: number;
+    avgAbsShiftVariancePaisa: number;
+    avgAfterHoursCount: number;
+  };
+  cashiers: Array<{
+    cashierId: string;
+    cashierName: string;
+    cashierEmail: string;
+    totalSalesCount: number;
+    grossSalesPaisa: number;
+    voidRatePercent: number;
+    discountRatePercent: number;
+    returnRatePercent: number;
+    netShiftVariancePaisa: number;
+    maxAbsShiftVariancePaisa: number;
+    afterHoursSalesCount: number;
+    riskScore: number;
+    riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+    signalsCount: number;
+  }>;
+  signals: Array<{
+    cashierId: string;
+    cashierName: string;
+    cashierEmail: string;
+    signalType: string;
+    severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+    metricValue: number;
+    thresholdValue: number;
+    peerAverage: number;
+    summary: string;
+    evidence: Record<string, number | string>;
+  }>;
+}
+
+export interface InsightAlertRuleRecord {
+  id: string;
+  tenantId: string;
+  name: string;
+  signalType: string;
+  isEnabled: boolean;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  thresholdValue: number;
+  thresholdUnit: 'PERCENT' | 'COUNT' | 'PAISA' | 'HOURS';
+  lookbackDays: number;
+  businessStartHour: number | null;
+  businessEndHour: number | null;
+  notifyEmail: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InsightAlertRecord {
+  id: string;
+  tenantId: string;
+  ruleId: string | null;
+  branchId: string | null;
+  branchName: string | null;
+  cashierId: string | null;
+  cashierName: string | null;
+  signalType: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED' | 'DISMISSED';
+  title: string;
+  message: string;
+  metricValue: number;
+  thresholdValue: number;
+  fingerprint: string;
+  metadata: Record<string, unknown> | null;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -2243,3 +2243,156 @@ export const integrationsApi = {
       { method: 'POST' },
     ),
 };
+
+export const insightsApi = {
+  getAbc: (
+    query: {
+      branchId?: string;
+      startDate?: string;
+      endDate?: string;
+      metric?: 'revenue' | 'profit' | 'quantity';
+    } = {},
+  ) => apiRequest<import('./types').AbcAnalysisResponse>('/insights/abc', { query }),
+
+  getMargins: (
+    query: {
+      branchId?: string;
+      categoryId?: string;
+      startDate?: string;
+      endDate?: string;
+      minMarginPercent?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequest<import('./types').MarginAnalysisResponse>('/insights/margins', { query }),
+
+  getStockAging: (
+    query: {
+      branchId?: string;
+      categoryId?: string;
+      bucket?: 'ACTIVE_0_30' | 'SLOW_31_60' | 'AGING_61_90' | 'DEAD_90_PLUS';
+    } = {},
+  ) => apiRequest<import('./types').StockAgingResponse>('/insights/stock-aging', { query }),
+
+  getBasket: (
+    query: {
+      branchId?: string;
+      startDate?: string;
+      endDate?: string;
+      minSupportCount?: number;
+      minConfidence?: number;
+      minLift?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequest<import('./types').BasketAnalysisResponse>('/insights/basket', { query }),
+
+  getPosSuggestions: (query: { branchId?: string; productIds: string[]; limit?: number }) =>
+    apiRequest<{ suggestions: import('./types').PosSuggestionItem[] }>('/insights/pos-suggestions', {
+      query: {
+        branchId: query.branchId,
+        productIds: query.productIds.join(','),
+        limit: query.limit ?? 4,
+      },
+    }),
+
+  getForecast: (
+    query: {
+      branchId?: string;
+      categoryId?: string;
+      lookbackDays?: number;
+      leadTimeDays?: number;
+      safetyDays?: number;
+      onlyReorderNeeded?: boolean;
+      limit?: number;
+    } = {},
+  ) => apiRequest<import('./types').DemandForecastResponse>('/insights/forecast', { query }),
+
+  getCashierAnomalies: (
+    query: {
+      branchId?: string;
+      cashierId?: string;
+      days?: number;
+      businessStartHour?: number;
+      businessEndHour?: number;
+    } = {},
+  ) => apiRequest<import('./types').CashierAnomaliesResponse>('/insights/anomalies', { query }),
+
+  listAlertRules: () =>
+    apiRequest<import('./types').InsightAlertRuleRecord[]>('/insights/alert-rules'),
+
+  createAlertRule: (data: {
+    name: string;
+    signalType: string;
+    severity?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+    thresholdValue: number;
+    thresholdUnit: 'PERCENT' | 'COUNT' | 'PAISA' | 'HOURS';
+    lookbackDays?: number;
+    businessStartHour?: number | null;
+    businessEndHour?: number | null;
+    notifyEmail?: boolean;
+  }) =>
+    apiRequest<import('./types').InsightAlertRuleRecord>('/insights/alert-rules', {
+      method: 'POST',
+      body: data,
+    }),
+
+  updateAlertRule: (
+    id: string,
+    data: {
+      name?: string;
+      isEnabled?: boolean;
+      severity?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+      thresholdValue?: number;
+      lookbackDays?: number;
+      notifyEmail?: boolean;
+    },
+  ) =>
+    apiRequest<import('./types').InsightAlertRuleRecord>(`/insights/alert-rules/${id}`, {
+      method: 'PATCH',
+      body: data,
+    }),
+
+  deleteAlertRule: (id: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(`/insights/alert-rules/${id}`, {
+      method: 'DELETE',
+    }),
+
+  listAlerts: (
+    query: {
+      status?: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED' | 'DISMISSED';
+      severity?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+      signalType?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ) => apiRequestPaginated<import('./types').InsightAlertRecord[]>('/insights/alerts', { query }),
+
+  evaluateAlerts: (data: { branchId?: string } = {}) =>
+    apiRequest<{
+      evaluatedRules: number;
+      signalsDetected: number;
+      newAlertsCreated: number;
+      createdAlerts: import('./types').InsightAlertRecord[];
+    }>('/insights/alerts/evaluate', { method: 'POST', body: data }),
+
+  updateAlertStatus: (
+    id: string,
+    data: {
+      status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED' | 'DISMISSED';
+      resolutionNote?: string;
+    },
+  ) =>
+    apiRequest<import('./types').InsightAlertRecord>(`/insights/alerts/${id}/status`, {
+      method: 'PATCH',
+      body: data,
+    }),
+
+  sendWeeklyDigest: (data: { branchId?: string } = {}) =>
+    apiRequest<{
+      jobType: string;
+      tenantId: string;
+      weekLabel: string;
+      emailsSent: number;
+      newAlertsCreated: number;
+      summary: Record<string, number>;
+    }>('/insights/digest/send', { method: 'POST', body: data }),
+};

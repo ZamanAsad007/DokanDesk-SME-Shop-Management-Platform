@@ -18,6 +18,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('POS Terminal');
     expect(labels).toContain('Reports Hub');
+    expect(labels).toContain('Insights & Fraud Signals');
     expect(labels).toContain('Expenses');
     expect(labels).toContain('Money Accounts');
     expect(labels).toContain('Cash Book & P&L');
@@ -63,6 +64,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('POS Terminal');
     expect(labels).toContain('Reports Hub');
+    expect(labels).not.toContain('Insights & Fraud Signals');
     expect(labels).not.toContain('Expenses');
     expect(labels).not.toContain('Money Accounts');
     expect(labels).not.toContain('Cash Book & P&L');
@@ -93,6 +95,7 @@ describe('Permission-aware navigation filtering', () => {
     expect(labels).not.toContain('POS Terminal');
     expect(labels).not.toContain('Sales History');
     expect(labels).toContain('Reports Hub');
+    expect(labels).toContain('Insights & Fraud Signals');
     expect(labels).not.toContain('Expenses');
     expect(labels).not.toContain('Money Accounts');
     expect(labels).toContain('Suppliers & Payables');
@@ -111,6 +114,7 @@ describe('Permission-aware navigation filtering', () => {
   it('allows ACCOUNTANT to view purchasing, customers, accounts, and reports without POS or shift access', () => {
     const labels = labelsForRole(Role.ACCOUNTANT);
     expect(labels).toContain('Reports Hub');
+    expect(labels).toContain('Insights & Fraud Signals');
     expect(labels).toContain('Expenses');
     expect(labels).toContain('Money Accounts');
     expect(labels).toContain('Cash Book & P&L');
