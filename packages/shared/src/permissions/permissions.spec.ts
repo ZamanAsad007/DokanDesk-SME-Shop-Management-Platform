@@ -129,4 +129,17 @@ describe('RBAC Permissions Matrix', () => {
     expect(hasPermission(Role.CASHIER, Permission.INSIGHTS_VIEW)).toBe(false);
     expect(hasPermission(Role.CASHIER, Permission.INSIGHTS_MANAGE)).toBe(false);
   });
+
+  it('Approvals and security permissions separate Owner, Manager, Accountant, and Cashier', () => {
+    expect(hasPermission(Role.OWNER, Permission.SECURITY_MANAGE)).toBe(true);
+    expect(hasPermission(Role.OWNER, Permission.APPROVALS_MANAGE)).toBe(true);
+    expect(hasPermission(Role.OWNER, Permission.APPROVALS_REVIEW)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.APPROVALS_MANAGE)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.APPROVALS_REVIEW)).toBe(true);
+    expect(hasPermission(Role.MANAGER, Permission.SECURITY_MANAGE)).toBe(false);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.APPROVALS_REVIEW)).toBe(true);
+    expect(hasPermission(Role.ACCOUNTANT, Permission.APPROVALS_MANAGE)).toBe(false);
+    expect(hasPermission(Role.CASHIER, Permission.APPROVALS_REVIEW)).toBe(false);
+    expect(hasPermission(Role.STOREKEEPER, Permission.APPROVALS_REVIEW)).toBe(false);
+  });
 });
