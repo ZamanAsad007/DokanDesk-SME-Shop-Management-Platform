@@ -7,11 +7,12 @@ import {
   Optional,
 } from '@nestjs/common';
 import argon2 from 'argon2';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { PlanLimitsService } from '../common/platform/plan-limits.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
-import { ApiErrorCode, getRolePermissions, Role } from '@dokandesk/shared';
+import { ApiErrorCode, computeAuditDiffs, getRolePermissions, Role } from '@dokandesk/shared';
 
 @Injectable()
 export class UsersService {
@@ -199,7 +200,7 @@ export class UsersService {
     const managerPinHash = dto.managerPin ? await argon2.hash(dto.managerPin) : undefined;
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({
+      const updated = await tx.user.update({
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
@@ -243,6 +244,19 @@ export class UsersService {
         }
       }
 
+      const oldValues = {
+        name: user.name,
+        phone: user.phone,
+        role: user.role,
+        status: user.status,
+      };
+      const newValues = {
+        name: updated.name,
+        phone: updated.phone,
+        role: updated.role,
+        status: updated.status,
+      };
+
       await tx.auditLog.create({
         data: {
           tenant_id: tenantId,
@@ -250,7 +264,9 @@ export class UsersService {
           action: 'UPDATE_USER',
           entity_type: 'User',
           entity_id: id,
-          new_values: { role: dto.role, status: dto.status },
+          old_values: oldValues,
+          new_values: newValues,
+          field_diffs: computeAuditDiffs(oldValues, newValues) as unknown as Prisma.InputJsonValue,
         },
       });
     });

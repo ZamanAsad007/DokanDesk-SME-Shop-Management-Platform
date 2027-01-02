@@ -120,4 +120,15 @@ export class SuperAdminController {
       triggeredBy: `SUPER_ADMIN:${user.email}`,
     });
   }
+
+  @Post('tenants/:id/deletion-requests/:requestId/complete')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Execute/complete a scheduled tenant deletion request' })
+  async completeDeletionRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @CurrentUser() user: AuthTokenPayload,
+  ) {
+    return this.superAdminService.completeDeletionRequest(id, requestId, user.email);
+  }
 }
