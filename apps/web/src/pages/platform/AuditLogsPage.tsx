@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Eye, Search, ShieldCheck } from 'lucide-react';
+import { Download, Eye, Search, ShieldCheck } from 'lucide-react';
+import { toast } from 'sonner';
+import { formatApiError } from '@/lib/api-client';
 import { platformApi } from '@/lib/endpoints';
 import type { AuditLogItem } from '@/lib/types';
 import { PageHeader } from '@/components/shared/page-header';
@@ -37,6 +39,34 @@ export function AuditLogsPage() {
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<'csv' | 'json' | null>(null);
+
+  const handleExport = async (format: 'csv' | 'json') => {
+    setExportingFormat(format);
+    try {
+      const { blob, filename } = await platformApi.exportAuditLogs({
+        format,
+        search: search || undefined,
+        action: actionFilter || undefined,
+        entityType: entityTypeFilter || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename || `audit-logs.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported audit logs (${format.toUpperCase()})`);
+    } catch (err) {
+      toast.error(formatApiError(err, 'Failed to export audit logs'));
+    } finally {
+      setExportingFormat(null);
+    }
+  };
 
   const auditQuery = useQuery({
     queryKey: [
@@ -76,6 +106,28 @@ export function AuditLogsPage() {
           'audit.description',
           'Immutable trail of sensitive actions, settings updates, and financial operations.',
         )}
+        actions={
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exportingFormat !== null}
+              onClick={() => void handleExport('csv')}
+            >
+              <Download className="mr-1.5 h-4 w-4" />
+              Export CSV
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exportingFormat !== null}
+              onClick={() => void handleExport('json')}
+            >
+              <Download className="mr-1.5 h-4 w-4" />
+              Export JSON
+            </Button>
+          </div>
+        }
       />
 
       <Card>
@@ -179,6 +231,7 @@ export function AuditLogsPage() {
                   <TableHead>Actor</TableHead>
                   <TableHead>Action</TableHead>
                   <TableHead>Entity</TableHead>
+                  <TableHead>Field Diffs</TableHead>
                   <TableHead>IP Address</TableHead>
                   <TableHead className="text-right">{t('common.actions', 'Actions')}</TableHead>
                 </TableRow>
@@ -211,6 +264,15 @@ export function AuditLogsPage() {
                       <p className="max-w-[180px] truncate font-mono text-xs text-muted-foreground">
                         {log.entityId}
                       </p>
+                    </TableCell>
+                    <TableCell>
+                      {log.diffs && log.diffs.length > 0 ? (
+                        <Badge variant="secondary" className="text-xs">
+                          {log.diffs.length} change{log.diffs.length === 1 ? '' : 's'}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {log.ipAddress || '—'}
@@ -260,7 +322,7 @@ export function AuditLogsPage() {
       ) : null}
 
       <Dialog open={Boolean(selectedLog)} onOpenChange={(open) => !open && setSelectedLog(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Badge variant="outline" className="font-mono">
@@ -274,12 +336,50 @@ export function AuditLogsPage() {
             </DialogDescription>
           </DialogHeader>
 
+          {selectedLog?.diffs && selectedLog.diffs.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Field-Level Changes
+              </p>
+              <div className="max-h-60 overflow-auto rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Field</TableHead>
+                      <TableHead>Change</TableHead>
+                      <TableHead>Before</TableHead>
+                      <TableHead>After</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {selectedLog.diffs.map((d) => (
+                      <TableRow key={d.field}>
+                        <TableCell className="font-mono text-xs font-medium">{d.field}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="text-[10px]">
+                            {d.changeType}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          {JSON.stringify(d.before)}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {JSON.stringify(d.after)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          ) : null}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {t('audit.oldValues', 'Previous Values')}
               </p>
-              <pre className="max-h-72 overflow-auto rounded-md border bg-muted/50 p-3 text-xs">
+              <pre className="max-h-56 overflow-auto rounded-md border bg-muted/50 p-3 text-xs">
                 {selectedLog?.oldValues ? JSON.stringify(selectedLog.oldValues, null, 2) : 'null'}
               </pre>
             </div>
@@ -287,7 +387,7 @@ export function AuditLogsPage() {
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {t('audit.newValues', 'New Values')}
               </p>
-              <pre className="max-h-72 overflow-auto rounded-md border bg-muted/50 p-3 text-xs">
+              <pre className="max-h-56 overflow-auto rounded-md border bg-muted/50 p-3 text-xs">
                 {selectedLog?.newValues ? JSON.stringify(selectedLog.newValues, null, 2) : 'null'}
               </pre>
             </div>

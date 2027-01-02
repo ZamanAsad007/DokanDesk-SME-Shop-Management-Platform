@@ -30,9 +30,11 @@ import { AccountingService } from '../accounting/accounting.service.js';
 import { PromotionsService } from '../promotions/promotions.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { WebhooksService } from '../integrations/webhooks.service.js';
+import { ApprovalsCoreService } from '../approvals/approvals-core.service.js';
 import type { AuthTokenPayload } from '../auth/services/token.service.js';
 import {
   ApiErrorCode,
+  ApprovalActionType,
   MessagingPurpose,
   Permission,
   Role,
@@ -97,9 +99,51 @@ export class SalesService {
     @Optional() @Inject(AccountingService) private readonly accountingService?: AccountingService,
     @Optional() @Inject(NotificationsService) private readonly notificationsService?: NotificationsService,
     @Optional() @Inject(WebhooksService) private readonly webhooksService?: WebhooksService,
+    @Optional() @Inject(ApprovalsCoreService) private readonly approvalsCore?: ApprovalsCoreService,
   ) {}
 
   // ================= 1. CHECKOUT (TRANSACTIONAL) =================
+
+  async executeApprovedCheckoutInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    user: AuthTokenPayload,
+    dto: CreateSaleDto,
+    idempotencyKey: string | null,
+    approvedBy: string,
+  ) {
+    const payloadHash = this.computeCheckoutPayloadHash(dto);
+    const lowStockAlerts: Array<{
+      branchId: string;
+      productId: string;
+      productName: string;
+      sku: string;
+      previousQuantity: number;
+      currentQuantity: number;
+      reorderPoint: number;
+      quantityDelta: number;
+    }> = [];
+
+    const result = await this.executeCheckoutInTx(
+      tx,
+      tenantId,
+      user,
+      dto,
+      idempotencyKey,
+      payloadHash,
+      lowStockAlerts,
+      { skipApprovalCheck: true, discountApprovedByOverride: approvedBy },
+    );
+
+    if (result && '__pendingApproval' in result) {
+      throw new BadRequestException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: 'Unexpected pending approval state during approved execution',
+      });
+    }
+
+    return { sale: result.sale, lowStockAlerts };
+  }
 
   async checkout(
     tenantId: string,
@@ -122,10 +166,85 @@ export class SalesService {
       reorderPoint: number;
       quantityDelta: number;
     }> = [];
-    let isFreshSale = false;
 
-    const saleResult = await this.prisma.$transaction(
-      async (tx) => {
+    const outcome = await this.prisma.$transaction(
+      (tx) =>
+        this.executeCheckoutInTx(
+          tx,
+          tenantId,
+          user,
+          dto,
+          idempotencyKey,
+          payloadHash,
+          lowStockAlerts,
+        ),
+      { timeout: 30000, maxWait: 30000 },
+    );
+
+    if (outcome && '__pendingApproval' in outcome) {
+      return {
+        requiresApproval: true,
+        status: 'PENDING_APPROVAL',
+        approvalRequest: outcome.approvalRequest,
+      };
+    }
+
+    const saleResult = outcome.sale;
+    if (outcome.isFreshSale && saleResult) {
+      await this.webhooksService
+        ?.emitEvent(tenantId, WebhookEvent.SALE_CREATED, {
+          saleId: saleResult.id,
+          invoiceNumber: saleResult.invoice_number,
+          branchId: saleResult.branch_id,
+          branchName: saleResult.branch?.name ?? null,
+          customerId: saleResult.customer_id,
+          customerName: saleResult.customer?.name ?? null,
+          subtotalPaisa: Number(saleResult.subtotal_paisa),
+          discountPaisa: Number(saleResult.discount_paisa),
+          vatPaisa: Number(saleResult.vat_paisa),
+          totalPaisa: Number(saleResult.total_paisa),
+          paidPaisa: Number(saleResult.paid_paisa),
+          duePaisa: Number(saleResult.due_paisa),
+          status: saleResult.status,
+          itemCount: saleResult.items?.length ?? 0,
+          createdAt: saleResult.created_at,
+        })
+        .catch(() => undefined);
+
+      for (const alert of lowStockAlerts) {
+        await this.inventoryService.emitLowStockIfTriggered({
+          tenantId,
+          ...alert,
+          movementType: StockMovementType.SALE,
+        });
+      }
+    }
+
+    return saleResult;
+  }
+
+  private async executeCheckoutInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    user: AuthTokenPayload,
+    dto: CreateSaleDto,
+    idempotencyKey: string | null,
+    payloadHash: string,
+    lowStockAlerts: Array<{
+      branchId: string;
+      productId: string;
+      productName: string;
+      sku: string;
+      previousQuantity: number;
+      currentQuantity: number;
+      reorderPoint: number;
+      quantityDelta: number;
+    }>,
+    options?: { skipApprovalCheck?: boolean; discountApprovedByOverride?: string },
+  ): Promise<
+    | { __pendingApproval: true; approvalRequest: unknown }
+    | { isFreshSale: boolean; sale: any }
+  > {
         // 1. Idempotency check under advisory lock so concurrent identical retries return 1 sale
         if (idempotencyKey) {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${tenantId}:${idempotencyKey}`}))`;
@@ -140,7 +259,7 @@ export class SalesService {
                 message: 'Idempotency key already used with a different checkout payload',
               });
             }
-            return existingSale;
+            return { isFreshSale: false, sale: existingSale };
           }
         }
 
@@ -248,15 +367,75 @@ export class SalesService {
           orderDiscountPercent: dto.orderDiscountPercent,
         });
 
-        // 5. Check manual discount limit & optional manager PIN override
-        let discountApprovedBy: string | null = null;
+        // 5. Check manual discount limit, maker-checker approval rule, & optional manager PIN override
+        let discountApprovedBy: string | null = options?.discountApprovedByOverride ?? null;
+
+        if (!options?.skipApprovalCheck && this.approvalsCore && totals.effectiveManualDiscountPercent > 0) {
+          const discountRule = await this.approvalsCore.findMatchingRule(
+            tenantId,
+            ApprovalActionType.DISCOUNT_OVERRIDE,
+            totals.effectiveManualDiscountPercent,
+            tx,
+          );
+          if (discountRule) {
+            const paymentCheckPreview = validateSalePaymentSum(totals.totalPaisa, dto.payments);
+            if (!paymentCheckPreview.valid) {
+              throw new BadRequestException({
+                code: ApiErrorCode.INVALID_PAYMENT_SUM,
+                message: `Payment sum (${paymentCheckPreview.sumPaisa}) must equal sale total (${totals.totalPaisa})`,
+                details: {
+                  expectedTotalPaisa: totals.totalPaisa,
+                  providedSumPaisa: paymentCheckPreview.sumPaisa,
+                },
+              });
+            }
+            const approvalRequest = await this.approvalsCore.createPendingRequest(
+              {
+                tenantId,
+                rule: discountRule,
+                branchId: branch.id,
+                actionType: ApprovalActionType.DISCOUNT_OVERRIDE,
+                entityType: 'Sale',
+                title: `Discount override ${totals.effectiveManualDiscountPercent}% on sale (${branch.code})`,
+                reason: dto.notes ?? `Manual discount ${totals.effectiveManualDiscountPercent}%`,
+                metricValue: totals.effectiveManualDiscountPercent,
+                payload: {
+                  dto,
+                  idempotencyKey,
+                  requesterUser: {
+                    sub: user.sub,
+                    tenantId,
+                    role: user.role,
+                    email: user.email,
+                    name: user.name,
+                    branchId: user.branchId,
+                  },
+                },
+                beforeSnapshot: {
+                  branchCode: branch.code,
+                  subtotalPaisa: totals.subtotalPaisa,
+                  totalPaisa: totals.totalPaisa,
+                  effectiveManualDiscountPercent: totals.effectiveManualDiscountPercent,
+                },
+                requestedBy: user.sub,
+              },
+              tx,
+            );
+            return { __pendingApproval: true, approvalRequest };
+          }
+        }
+
         const canOverrideDiscount = hasPermission(
           user.role as Role,
           Permission.SALES_DISCOUNT_OVERRIDE,
         );
         const maxDiscountPercent = Number(tenant.cashier_max_discount_percent);
 
-        if (!canOverrideDiscount && totals.effectiveManualDiscountPercent > maxDiscountPercent) {
+        if (
+          !options?.discountApprovedByOverride &&
+          !canOverrideDiscount &&
+          totals.effectiveManualDiscountPercent > maxDiscountPercent
+        ) {
           if (!dto.managerPin) {
             throw new ForbiddenException({
               code: ApiErrorCode.FORBIDDEN,
@@ -577,47 +756,12 @@ export class SalesService {
           },
         });
 
-        isFreshSale = true;
-
-        return await tx.sale.findUnique({
+        const createdSale = await tx.sale.findUnique({
           where: { id: sale.id },
           include: SALE_DETAIL_INCLUDE,
         });
-      },
-      { timeout: 30000, maxWait: 30000 },
-    );
 
-    if (isFreshSale && saleResult) {
-      await this.webhooksService
-        ?.emitEvent(tenantId, WebhookEvent.SALE_CREATED, {
-          saleId: saleResult.id,
-          invoiceNumber: saleResult.invoice_number,
-          branchId: saleResult.branch_id,
-          branchName: saleResult.branch?.name ?? null,
-          customerId: saleResult.customer_id,
-          customerName: saleResult.customer?.name ?? null,
-          subtotalPaisa: Number(saleResult.subtotal_paisa),
-          discountPaisa: Number(saleResult.discount_paisa),
-          vatPaisa: Number(saleResult.vat_paisa),
-          totalPaisa: Number(saleResult.total_paisa),
-          paidPaisa: Number(saleResult.paid_paisa),
-          duePaisa: Number(saleResult.due_paisa),
-          status: saleResult.status,
-          itemCount: saleResult.items?.length ?? 0,
-          createdAt: saleResult.created_at,
-        })
-        .catch(() => undefined);
-
-      for (const alert of lowStockAlerts) {
-        await this.inventoryService.emitLowStockIfTriggered({
-          tenantId,
-          ...alert,
-          movementType: StockMovementType.SALE,
-        });
-      }
-    }
-
-    return saleResult;
+        return { isFreshSale: true, sale: createdSale };
   }
 
   // ================= 2. SALES QUERIES, RECEIPT HTML & A4 PDF =================

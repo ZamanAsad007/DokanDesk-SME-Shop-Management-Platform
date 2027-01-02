@@ -68,6 +68,10 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
     shipmentId: '',
     apiKeyId: '',
     webhookEndpointId: '',
+    approvalRuleId: '',
+    approvalRequestId: '',
+    auditLogId: '',
+    deletionRequestId: '',
   };
 
   beforeAll(async () => {
@@ -545,6 +549,48 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       });
     expect(webhookEpRes.status).toBe(201);
     alphaIds.webhookEndpointId = webhookEpRes.body.data.endpoint.id;
+
+    // Seed Phase 33 Approval Rule, Request, Audit Log & Deletion Request for Alpha
+    const appRuleRes = await request(server)
+      .post('/api/v1/approvals/rules')
+      .set(harness.alpha.authHeaders)
+      .send({
+        name: 'Alpha Secret Rule',
+        actionType: 'EXPENSE',
+        thresholdValue: 1000,
+        thresholdOperator: 'GT',
+      });
+    expect(appRuleRes.status).toBe(201);
+    alphaIds.approvalRuleId = appRuleRes.body.data.id;
+
+    const appReqRes = await request(server)
+      .post('/api/v1/approvals/requests')
+      .set(harness.alpha.authHeaders)
+      .send({
+        actionType: 'EXPENSE',
+        title: 'Alpha Secret Approval Request',
+        metricValue: 5000,
+        payload: { title: 'Secret' },
+      });
+    expect(appReqRes.status).toBe(201);
+    alphaIds.approvalRequestId = appReqRes.body.data.id;
+
+    const auditListRes = await request(server)
+      .get('/api/v1/platform/audit-logs?limit=1')
+      .set(harness.alpha.authHeaders);
+    expect(auditListRes.status).toBe(200);
+    alphaIds.auditLogId = auditListRes.body.data.items[0].id;
+
+    const delReqRes = await request(server)
+      .post('/api/v1/platform/deletion-requests')
+      .set(harness.alpha.authHeaders)
+      .send({
+        reason: 'Alpha Secret Deletion Test',
+        confirmationPhrase: `DELETE ${harness.alpha.tenantSlug}`,
+        gracePeriodDays: 14,
+      });
+    expect(delReqRes.status).toBe(201);
+    alphaIds.deletionRequestId = delReqRes.body.data.id;
   });
 
   afterAll(async () => {
@@ -685,6 +731,8 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       `/api/v1/commerce/shipments/${alphaIds.shipmentId}`,
       `/api/v1/integrations/api-keys/${alphaIds.apiKeyId}`,
       `/api/v1/integrations/webhooks/endpoints/${alphaIds.webhookEndpointId}`,
+      `/api/v1/approvals/requests/${alphaIds.approvalRequestId}`,
+      `/api/v1/platform/audit-logs/${alphaIds.auditLogId}`,
     ];
     for (const url of notFoundGets) {
       const res = await request(server).get(url).set(beta);
@@ -714,6 +762,24 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       .set(beta)
       .send({ reason: 'Cross-tenant dispute' });
     expect(openDispute.status).toBe(404);
+
+    const approveCrossTenant = await request(server)
+      .post(`/api/v1/approvals/requests/${alphaIds.approvalRequestId}/approve`)
+      .set(beta)
+      .send({});
+    expect(approveCrossTenant.status).toBe(404);
+
+    const updateRuleCrossTenant = await request(server)
+      .patch(`/api/v1/approvals/rules/${alphaIds.approvalRuleId}`)
+      .set(beta)
+      .send({ name: 'Hijacked Rule' });
+    expect(updateRuleCrossTenant.status).toBe(404);
+
+    const cancelDelCrossTenant = await request(server)
+      .post(`/api/v1/platform/deletion-requests/${alphaIds.deletionRequestId}/cancel`)
+      .set(beta)
+      .send({});
+    expect(cancelDelCrossTenant.status).toBe(404);
 
     // Reports & Platform routes scoped strictly to Beta
     const reportRoutes = [
@@ -776,6 +842,12 @@ describe('Cross-Tenant Isolation Harness — All Routes (e2e)', () => {
       '/api/v1/insights/forecast',
       '/api/v1/insights/anomalies',
       '/api/v1/insights/alerts',
+      '/api/v1/approvals/rules',
+      '/api/v1/approvals/requests',
+      '/api/v1/approvals/notifications',
+      '/api/v1/auth/sessions',
+      '/api/v1/platform/retention',
+      '/api/v1/platform/deletion-requests',
     ];
     for (const url of reportRoutes) {
       const res = await request(server).get(url).set(beta);

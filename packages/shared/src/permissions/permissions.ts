@@ -109,6 +109,12 @@ export const Permission = {
   // Insights & Fraud Signals (Phase 32)
   INSIGHTS_VIEW: 'insights.view',
   INSIGHTS_MANAGE: 'insights.manage',
+
+  // Security+ & Maker-Checker Approvals (Phase 33)
+  APPROVALS_VIEW: 'approvals.view',
+  APPROVALS_MANAGE: 'approvals.manage',
+  APPROVALS_REVIEW: 'approvals.review',
+  SECURITY_MANAGE: 'security.manage',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -167,6 +173,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.COD_RECONCILE,
     Permission.INSIGHTS_VIEW,
     Permission.INSIGHTS_MANAGE,
+    Permission.APPROVALS_VIEW,
+    Permission.APPROVALS_MANAGE,
+    Permission.APPROVALS_REVIEW,
   ],
 
   [Role.CASHIER]: [
@@ -207,6 +216,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.COMMERCE_VIEW,
     Permission.COD_RECONCILE,
     Permission.INSIGHTS_VIEW,
+    Permission.APPROVALS_VIEW,
+    Permission.APPROVALS_REVIEW,
   ],
 
   [Role.STOREKEEPER]: [

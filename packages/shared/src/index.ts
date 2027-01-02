@@ -26,3 +26,4 @@ export * from './commerce/qr.js';
 export * from './customer-portal/customer-portal.js';
 export * from './integrations/integrations.js';
 export * from './insights/insights.js';
+export * from './security/security.js';

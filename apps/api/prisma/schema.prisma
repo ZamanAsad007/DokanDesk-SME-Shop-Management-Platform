@@ -73,6 +73,11 @@ model Tenant {
   vat_rate_percent             Decimal      @default(0.00) @db.Decimal(5, 2)
   require_open_shift           Boolean      @default(false)
   cashier_max_discount_percent Decimal      @default(10.00) @db.Decimal(5, 2)
+  audit_log_retention_days     Int          @default(365)
+  notification_log_retention_days Int       @default(90)
+  session_retention_days       Int          @default(30)
+  inactive_customer_retention_days Int?
+  last_retention_cleanup_at    DateTime?    @db.Timestamptz
   created_at                   DateTime     @default(now()) @db.Timestamptz
   updated_at                   DateTime     @updatedAt @db.Timestamptz
 
@@ -180,6 +185,13 @@ model Tenant {
   webhook_deliveries    WebhookDelivery[]
   insight_alert_rules   InsightAlertRule[]
   insight_alerts        InsightAlert[]
+  user_recovery_codes   UserRecoveryCode[]
+  two_factor_challenges TwoFactorChallenge[]
+  user_sessions         UserSession[]
+  approval_rules        ApprovalRule[]
+  approval_requests     ApprovalRequest[]
+  approval_notifications ApprovalNotification[]
+  tenant_deletion_requests TenantDeletionRequest[]
 
   @@index([plan_id])
   @@map("tenants")
@@ -436,6 +448,10 @@ model User {
   role                 UserRole             @default(CASHIER)
   status               UserStatus           @default(ACTIVE)
   is_super_admin       Boolean              @default(false)
+  totp_enabled         Boolean              @default(false)
+  totp_secret_encrypted String?             @db.Text
+  totp_pending_secret_encrypted String?     @db.Text
+  totp_verified_at     DateTime?            @db.Timestamptz
   created_at           DateTime             @default(now()) @db.Timestamptz
   updated_at           DateTime             @updatedAt @db.Timestamptz
 
@@ -449,6 +465,13 @@ model User {
   employee_profile     Employee?
   customer_feedbacks   CustomerFeedback[]
   insight_alerts_as_cashier InsightAlert[]
+  recovery_codes       UserRecoveryCode[]
+  two_factor_challenges TwoFactorChallenge[]
+  sessions             UserSession[]
+  approval_requests_made ApprovalRequest[] @relation("ApprovalRequester")
+  approval_requests_reviewed ApprovalRequest[] @relation("ApprovalReviewer")
+  approval_notifications ApprovalNotification[]
+  tenant_deletion_requests TenantDeletionRequest[] @relation("DeletionRequester")
 
   @@unique([tenant_id, email])
   @@index([tenant_id])
@@ -472,18 +495,26 @@ model UserBranch {
 }
 
 model RefreshToken {
-  id          String   @id @default(uuid()) @db.Uuid
-  tenant_id   String   @db.Uuid
-  tenant      Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
-  user_id     String   @db.Uuid
-  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  token_hash  String   @db.VarChar(255)
-  expires_at  DateTime @db.Timestamptz
-  revoked     Boolean  @default(false)
-  created_at  DateTime @default(now()) @db.Timestamptz
+  id                   String       @id @default(uuid()) @db.Uuid
+  tenant_id            String       @db.Uuid
+  tenant               Tenant       @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user_id              String       @db.Uuid
+  user                 User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  session_id           String?      @db.Uuid
+  session              UserSession? @relation(fields: [session_id], references: [id], onDelete: Cascade)
+  family_id            String?      @db.Uuid
+  parent_token_id      String?      @db.Uuid
+  replaced_by_token_id String?      @db.Uuid
+  token_hash           String       @db.VarChar(255)
+  expires_at           DateTime     @db.Timestamptz
+  used_at              DateTime?    @db.Timestamptz
+  revoked              Boolean      @default(false)
+  created_at           DateTime     @default(now()) @db.Timestamptz
 
   @@index([tenant_id])
   @@index([user_id])
+  @@index([session_id])
+  @@index([family_id])
   @@index([token_hash])
   @@map("refresh_tokens")
 }
@@ -516,6 +547,7 @@ model AuditLog {
   entity_id   String   @db.VarChar(128)
   old_values  Json?
   new_values  Json?
+  field_diffs Json?
   ip_address  String?  @db.VarChar(45)
   created_at  DateTime @default(now()) @db.Timestamptz
 
@@ -3423,4 +3455,193 @@ model InsightAlert {
   @@index([tenant_id, cashier_id])
   @@index([tenant_id, fingerprint])
   @@map("insight_alerts")
+}
+
+// ================= PHASE 33: SECURITY+ & MAKER-CHECKER APPROVALS =================
+
+enum ApprovalActionType {
+  STOCK_ADJUSTMENT
+  DISCOUNT_OVERRIDE
+  EXPENSE
+  PRICE_CHANGE
+}
+
+enum ApprovalRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ApprovalThresholdOperator {
+  GT
+  GTE
+}
+
+enum TenantDeletionStatus {
+  PENDING
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+model UserRecoveryCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenant_id  String    @db.Uuid
+  tenant     Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user_id    String    @db.Uuid
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  code_hash  String    @db.VarChar(128)
+  used_at    DateTime? @db.Timestamptz
+  created_at DateTime  @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([user_id, used_at])
+  @@map("user_recovery_codes")
+}
+
+model TwoFactorChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenant_id  String    @db.Uuid
+  tenant     Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user_id    String    @db.Uuid
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  token_hash String    @db.VarChar(128)
+  attempts   Int       @default(0)
+  expires_at DateTime  @db.Timestamptz
+  used_at    DateTime? @db.Timestamptz
+  ip_address String?   @db.VarChar(64)
+  user_agent String?   @db.VarChar(512)
+  created_at DateTime  @default(now()) @db.Timestamptz
+
+  @@index([tenant_id])
+  @@index([token_hash])
+  @@index([user_id])
+  @@map("two_factor_challenges")
+}
+
+model UserSession {
+  id             String         @id @default(uuid()) @db.Uuid
+  tenant_id      String         @db.Uuid
+  tenant         Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user_id        String         @db.Uuid
+  user           User           @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  family_id      String         @db.Uuid
+  device_name    String?        @db.VarChar(128)
+  user_agent     String?        @db.VarChar(512)
+  ip_address     String?        @db.VarChar(64)
+  last_active_at DateTime       @default(now()) @db.Timestamptz
+  expires_at     DateTime       @db.Timestamptz
+  revoked_at     DateTime?      @db.Timestamptz
+  revoked_reason String?        @db.VarChar(128)
+  created_at     DateTime       @default(now()) @db.Timestamptz
+
+  refresh_tokens RefreshToken[]
+
+  @@index([tenant_id])
+  @@index([user_id, revoked_at])
+  @@index([family_id])
+  @@map("user_sessions")
+}
+
+model ApprovalRule {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  tenant_id          String                    @db.Uuid
+  tenant             Tenant                    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  name               String                    @db.VarChar(128)
+  action_type        ApprovalActionType
+  is_enabled         Boolean                   @default(true)
+  threshold_value    Decimal                   @default(0) @db.Decimal(14, 2)
+  threshold_operator ApprovalThresholdOperator @default(GT)
+  approver_roles     Json?
+  description        String?                   @db.VarChar(500)
+  created_by         String?                   @db.Uuid
+  created_at         DateTime                  @default(now()) @db.Timestamptz
+  updated_at         DateTime                  @updatedAt @db.Timestamptz
+
+  requests           ApprovalRequest[]
+
+  @@index([tenant_id, action_type, is_enabled])
+  @@map("approval_rules")
+}
+
+model ApprovalRequest {
+  id               String                 @id @default(uuid()) @db.Uuid
+  tenant_id        String                 @db.Uuid
+  tenant           Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  rule_id          String?                @db.Uuid
+  rule             ApprovalRule?          @relation(fields: [rule_id], references: [id], onDelete: SetNull)
+  branch_id        String?                @db.Uuid
+  action_type      ApprovalActionType
+  status           ApprovalRequestStatus  @default(PENDING)
+  entity_type      String                 @db.VarChar(64)
+  entity_id        String?                @db.VarChar(128)
+  title            String                 @db.VarChar(255)
+  reason           String?                @db.VarChar(500)
+  metric_value     Decimal                @default(0) @db.Decimal(14, 2)
+  threshold_value  Decimal                @default(0) @db.Decimal(14, 2)
+  payload          Json
+  before_snapshot  Json?
+  requested_by     String                 @db.Uuid
+  requester        User                   @relation("ApprovalRequester", fields: [requested_by], references: [id], onDelete: Cascade)
+  requested_at     DateTime               @default(now()) @db.Timestamptz
+  reviewed_by      String?                @db.Uuid
+  reviewer         User?                  @relation("ApprovalReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  reviewed_at      DateTime?              @db.Timestamptz
+  review_note      String?                @db.VarChar(500)
+  executed_at      DateTime?              @db.Timestamptz
+  execution_result Json?
+  created_at       DateTime               @default(now()) @db.Timestamptz
+  updated_at       DateTime               @updatedAt @db.Timestamptz
+
+  notifications    ApprovalNotification[]
+
+  @@index([tenant_id, status, created_at])
+  @@index([tenant_id, requested_by])
+  @@index([tenant_id, action_type])
+  @@map("approval_requests")
+}
+
+model ApprovalNotification {
+  id                  String          @id @default(uuid()) @db.Uuid
+  tenant_id           String          @db.Uuid
+  tenant              Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user_id             String          @db.Uuid
+  user                User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  approval_request_id String          @db.Uuid
+  approval_request    ApprovalRequest @relation(fields: [approval_request_id], references: [id], onDelete: Cascade)
+  type                String          @db.VarChar(48)
+  title               String          @db.VarChar(255)
+  message             String          @db.Text
+  is_read             Boolean         @default(false)
+  read_at             DateTime?       @db.Timestamptz
+  created_at          DateTime        @default(now()) @db.Timestamptz
+
+  @@index([tenant_id, user_id, is_read])
+  @@index([approval_request_id])
+  @@map("approval_notifications")
+}
+
+model TenantDeletionRequest {
+  id                  String               @id @default(uuid()) @db.Uuid
+  tenant_id           String               @db.Uuid
+  tenant              Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  requested_by        String               @db.Uuid
+  requester           User                 @relation("DeletionRequester", fields: [requested_by], references: [id], onDelete: Cascade)
+  status              TenantDeletionStatus @default(SCHEDULED)
+  reason              String               @db.VarChar(500)
+  confirmation_phrase String               @db.VarChar(128)
+  grace_period_days   Int                  @default(14)
+  scheduled_for       DateTime             @db.Timestamptz
+  export_generated_at DateTime?            @db.Timestamptz
+  cancelled_by        String?              @db.Uuid
+  cancelled_at        DateTime?            @db.Timestamptz
+  cancellation_reason String?              @db.VarChar(500)
+  completed_by        String?              @db.Uuid
+  completed_at        DateTime?            @db.Timestamptz
+  created_at          DateTime             @default(now()) @db.Timestamptz
+  updated_at          DateTime             @updatedAt @db.Timestamptz
+
+  @@index([tenant_id, status])
+  @@map("tenant_deletion_requests")
 }

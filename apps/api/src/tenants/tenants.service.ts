@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException, Inject } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { UpdateTenantSettingsDto } from './dto/update-tenant-settings.dto.js';
-import { ApiErrorCode } from '@dokandesk/shared';
+import { ApiErrorCode, computeAuditDiffs } from '@dokandesk/shared';
 
 @Injectable()
 export class TenantsService {
@@ -62,6 +63,23 @@ export class TenantsService {
       },
     });
 
+    const oldValues = {
+      name: existing.name,
+      currency: existing.currency,
+      vatRatePercent: Number(existing.vat_rate_percent),
+      allowNegativeStock: existing.allow_negative_stock,
+      requireOpenShift: existing.require_open_shift,
+      cashierMaxDiscountPercent: Number(existing.cashier_max_discount_percent),
+    };
+    const newValues = {
+      name: updated.name,
+      currency: updated.currency,
+      vatRatePercent: Number(updated.vat_rate_percent),
+      allowNegativeStock: updated.allow_negative_stock,
+      requireOpenShift: updated.require_open_shift,
+      cashierMaxDiscountPercent: Number(updated.cashier_max_discount_percent),
+    };
+
     await this.prisma.auditLog.create({
       data: {
         tenant_id: tenantId,
@@ -69,18 +87,9 @@ export class TenantsService {
         action: 'UPDATE_TENANT_SETTINGS',
         entity_type: 'Tenant',
         entity_id: tenantId,
-        old_values: {
-          name: existing.name,
-          currency: existing.currency,
-          vatRatePercent: Number(existing.vat_rate_percent),
-          allowNegativeStock: existing.allow_negative_stock,
-        },
-        new_values: {
-          name: updated.name,
-          currency: updated.currency,
-          vatRatePercent: Number(updated.vat_rate_percent),
-          allowNegativeStock: updated.allow_negative_stock,
-        },
+        old_values: oldValues,
+        new_values: newValues,
+        field_diffs: computeAuditDiffs(oldValues, newValues) as unknown as Prisma.InputJsonValue,
       },
     });
 

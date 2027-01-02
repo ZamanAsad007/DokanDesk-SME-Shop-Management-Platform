@@ -62,19 +62,28 @@ describe('Tenant Isolation & RBAC (e2e)', () => {
     });
 
     it('rotates refresh token and invalidates the previous one', async () => {
+      // Login a dedicated session so reuse detection does not revoke harness.alpha.authHeaders for subsequent suites
+      const loginRes = await request(app.getHttpServer()).post('/api/v1/auth/login').send({
+        email: harness.alpha.ownerEmail,
+        password: 'PasswordAlpha123!',
+        tenantSlug: harness.alpha.tenantSlug,
+      });
+      expect(loginRes.status).toBe(200);
+      const initialRefreshToken = loginRes.body.data.tokens.refreshToken;
+
       const refreshRes = await request(app.getHttpServer())
         .post('/api/v1/auth/refresh')
-        .send({ refreshToken: harness.alpha.refreshToken });
+        .send({ refreshToken: initialRefreshToken });
 
       expect(refreshRes.status).toBe(200);
       expect(refreshRes.body.success).toBe(true);
       expect(refreshRes.body.data).toHaveProperty('accessToken');
       expect(refreshRes.body.data).toHaveProperty('refreshToken');
 
-      // Attempting to reuse old refresh token must fail
+      // Attempting to reuse old refresh token must fail (and revokes that session)
       const reuseRes = await request(app.getHttpServer())
         .post('/api/v1/auth/refresh')
-        .send({ refreshToken: harness.alpha.refreshToken });
+        .send({ refreshToken: initialRefreshToken });
 
       expect(reuseRes.status).toBe(401);
       expect(reuseRes.body.error.code).toBe(ApiErrorCode.UNAUTHORIZED);

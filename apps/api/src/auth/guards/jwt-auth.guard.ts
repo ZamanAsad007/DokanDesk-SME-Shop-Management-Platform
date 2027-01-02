@@ -58,6 +58,19 @@ export class JwtAuthGuard implements CanActivate {
       }
     }
 
+    if (this.prisma && payload.sid && this.prisma.userSession?.findFirst) {
+      const session = await this.prisma.userSession.findFirst({
+        where: { id: payload.sid, tenant_id: payload.tenantId },
+        select: { revoked_at: true, expires_at: true },
+      });
+      if (!session || session.revoked_at !== null || session.expires_at <= new Date()) {
+        throw new UnauthorizedException({
+          code: ApiErrorCode.UNAUTHORIZED,
+          message: 'Session has been revoked or expired',
+        });
+      }
+    }
+
     request.user = payload;
     return true;
   }

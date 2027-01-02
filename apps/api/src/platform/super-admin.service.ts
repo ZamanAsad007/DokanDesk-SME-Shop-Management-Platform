@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   ApiErrorCode,
   DEFAULT_PLAN_FEATURES,
+  TenantDeletionStatus,
   planFeaturesSchema,
   type CreatePlanInput,
   type SuperAdminTenantsQueryInput,
@@ -380,5 +381,86 @@ export class SuperAdminService {
     });
 
     return this.serializePlan(updated);
+  }
+
+  async completeDeletionRequest(tenantId: string, requestId: string, actorEmail: string) {
+    const req = await this.prisma.tenantDeletionRequest.findFirst({
+      where: { id: requestId, tenant_id: tenantId },
+    });
+    if (!req) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Deletion request not found',
+      });
+    }
+    if (
+      req.status !== TenantDeletionStatus.PENDING &&
+      req.status !== TenantDeletionStatus.SCHEDULED
+    ) {
+      throw new ConflictException({
+        code: ApiErrorCode.BAD_REQUEST,
+        message: `Deletion request is already in status ${req.status}`,
+      });
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const completed = await tx.tenantDeletionRequest.update({
+        where: { id: requestId },
+        data: {
+          status: TenantDeletionStatus.COMPLETED,
+          completed_at: now,
+        },
+      });
+
+      await tx.tenant.update({
+        where: { id: tenantId },
+        data: {
+          status: 'SUSPENDED',
+          suspended_at: now,
+          suspension_reason: 'Tenant deletion request completed',
+        },
+      });
+
+      await tx.userSession.updateMany({
+        where: { tenant_id: tenantId, revoked_at: null },
+        data: { revoked_at: now, revoked_reason: 'TENANT_DELETED' },
+      });
+
+      await tx.refreshToken.updateMany({
+        where: { tenant_id: tenantId, revoked: false },
+        data: { revoked: true },
+      });
+
+      await tx.apiKey.updateMany({
+        where: { tenant_id: tenantId, revoked_at: null },
+        data: { revoked_at: now },
+      });
+
+      await tx.webhookEndpoint.updateMany({
+        where: { tenant_id: tenantId, is_active: true },
+        data: { is_active: false },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenant_id: tenantId,
+          action: 'TENANT_DELETION_COMPLETED',
+          entity_type: 'TenantDeletionRequest',
+          entity_id: requestId,
+          old_values: { status: req.status },
+          new_values: { status: completed.status, completedBy: actorEmail },
+        },
+      });
+
+      return completed;
+    });
+
+    return {
+      id: updated.id,
+      tenantId: updated.tenant_id,
+      status: updated.status,
+      completedAt: updated.completed_at,
+    };
   }
 }

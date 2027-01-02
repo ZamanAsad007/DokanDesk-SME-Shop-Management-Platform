@@ -82,6 +82,8 @@ export const bnTranslations = {
       auditLogs: 'অডিট লগ',
       jobsReconciliation: 'জবস ও রিকনসিলিয়েশন',
       apiKeysWebhooks: 'এপিআই কী ও ওয়েবহুকস',
+      approvals: 'অনুমোদন ইনবক্স',
+      securitySettings: 'সিকিউরিটি ও ২এফএ',
       superAdmin: 'সুপার-অ্যাডমিন কনসোল',
     },
   },

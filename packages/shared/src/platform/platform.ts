@@ -86,6 +86,13 @@ export const auditLogQuerySchema = offsetPaginationSchema.extend({
 
 export type AuditLogQueryInput = z.infer<typeof auditLogQuerySchema>;
 
+export const auditLogExportQuerySchema = auditLogQuerySchema.omit({ page: true, limit: true }).extend({
+  format: z.enum(['csv', 'json']).default('csv'),
+  limit: z.coerce.number().int().min(1).max(10000).default(2000),
+});
+
+export type AuditLogExportQueryInput = z.infer<typeof auditLogExportQuerySchema>;
+
 export const superAdminTenantsQuerySchema = offsetPaginationSchema.extend({
   search: z.string().trim().max(100).optional(),
   status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),

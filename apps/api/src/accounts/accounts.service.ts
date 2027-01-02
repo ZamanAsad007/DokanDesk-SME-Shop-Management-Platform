@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   BadRequestException,
   ConflictException,
@@ -16,8 +17,10 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { AccountingService } from '../accounting/accounting.service.js';
+import { ApprovalsCoreService } from '../approvals/approvals-core.service.js';
 import {
   ApiErrorCode,
+  ApprovalActionType,
   computeSimplePnl,
   mapPaymentMethodToAccountType,
 } from '@dokandesk/shared';
@@ -88,6 +91,7 @@ export class AccountsService implements OnModuleInit {
     @Inject(ExpenseAttachmentService)
     private readonly attachmentService: ExpenseAttachmentService,
     @Inject(AccountingService) private readonly accountingService: AccountingService,
+    @Optional() @Inject(ApprovalsCoreService) private readonly approvalsCore?: ApprovalsCoreService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -903,6 +907,121 @@ export class AccountsService implements OnModuleInit {
 
   // ================= 3. EXPENSES & ATTACHMENTS =================
 
+  async executeApprovedExpenseInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    requestedBy: string,
+    dto: CreateExpenseInput,
+  ) {
+    const [category, account] = await Promise.all([
+      tx.expenseCategory.findFirst({
+        where: { id: dto.categoryId, tenant_id: tenantId, is_active: true },
+      }),
+      tx.moneyAccount.findFirst({
+        where: { id: dto.moneyAccountId, tenant_id: tenantId, is_active: true },
+      }),
+    ]);
+
+    if (!category) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Active expense category not found for this tenant',
+      });
+    }
+    if (!account) {
+      throw new NotFoundException({
+        code: ApiErrorCode.NOT_FOUND,
+        message: 'Active money account not found for this tenant',
+      });
+    }
+
+    return this.createExpenseInternalInTx(tx, tenantId, requestedBy, dto, category, account);
+  }
+
+  private async createExpenseInternalInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    userId: string,
+    dto: CreateExpenseInput,
+    category: { id: string; name: string },
+    account: { id: string; name: string; branch_id: string | null; type: MoneyAccountType },
+  ) {
+    const expenseNumber =
+      dto.expenseNumber?.trim() ||
+      `EXP-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const expenseDate = dto.expenseDate ? new Date(dto.expenseDate) : new Date();
+
+    const expense = await tx.expense.create({
+      data: {
+        tenant_id: tenantId,
+        branch_id: dto.branchId ?? account.branch_id ?? null,
+        category_id: dto.categoryId,
+        money_account_id: dto.moneyAccountId,
+        expense_number: expenseNumber,
+        title: dto.title,
+        amount_paisa: BigInt(dto.amountPaisa),
+        expense_date: expenseDate,
+        vendor_name: dto.vendorName ?? null,
+        reference_number: dto.referenceNumber ?? null,
+        notes: dto.notes ?? null,
+        status: ExpenseStatus.POSTED,
+        created_by: userId,
+      },
+      include: {
+        category: { select: { id: true, name: true } },
+        money_account: { select: { id: true, name: true, type: true } },
+        branch: { select: { id: true, name: true, code: true } },
+        attachments: true,
+      },
+    });
+
+    await this.appendTransactionInternal(tx, {
+      tenantId,
+      accountId: dto.moneyAccountId,
+      branchId: expense.branch_id,
+      type: AccountTransactionType.EXPENSE,
+      direction: AccountTransactionDirection.OUTFLOW,
+      amountPaisa: dto.amountPaisa,
+      referenceType: 'EXPENSE',
+      referenceId: expense.id,
+      notes: `${category.name}: ${dto.title}`,
+      occurredAt: expenseDate,
+      userId,
+      disallowNegative: false,
+    });
+
+    await this.accountingService.autoPostExpenseInternal(tx, {
+      tenantId,
+      branchId: expense.branch_id,
+      expenseId: expense.id,
+      expenseNumber,
+      title: dto.title,
+      moneyAccountType: account.type,
+      expenseDate,
+      amountPaisa: dto.amountPaisa,
+      userId,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenant_id: tenantId,
+        user_id: userId,
+        action: 'EXPENSE_CREATED',
+        entity_type: 'Expense',
+        entity_id: expense.id,
+        new_values: {
+          expenseNumber,
+          title: dto.title,
+          amountPaisa: dto.amountPaisa,
+          categoryId: dto.categoryId,
+          moneyAccountId: dto.moneyAccountId,
+        },
+      },
+    });
+
+    return expense;
+  }
+
   async createExpense(tenantId: string, userId: string, dto: CreateExpenseInput) {
     const [category, account] = await Promise.all([
       this.prisma.expenseCategory.findFirst({
@@ -931,82 +1050,42 @@ export class AccountsService implements OnModuleInit {
       await this.assertBranchBelongsToTenant(tenantId, dto.branchId);
     }
 
-    const expenseNumber =
-      dto.expenseNumber?.trim() ||
-      `EXP-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const expenseDate = dto.expenseDate ?? new Date();
-
-    return await this.prisma.$transaction(async (tx) => {
-      const expense = await tx.expense.create({
-        data: {
-          tenant_id: tenantId,
-          branch_id: dto.branchId ?? account.branch_id ?? null,
-          category_id: dto.categoryId,
-          money_account_id: dto.moneyAccountId,
-          expense_number: expenseNumber,
-          title: dto.title,
-          amount_paisa: BigInt(dto.amountPaisa),
-          expense_date: expenseDate,
-          vendor_name: dto.vendorName ?? null,
-          reference_number: dto.referenceNumber ?? null,
-          notes: dto.notes ?? null,
-          status: ExpenseStatus.POSTED,
-          created_by: userId,
-        },
-        include: {
-          category: { select: { id: true, name: true } },
-          money_account: { select: { id: true, name: true, type: true } },
-          branch: { select: { id: true, name: true, code: true } },
-          attachments: true,
-        },
-      });
-
-      await this.appendTransactionInternal(tx, {
+    if (this.approvalsCore) {
+      const rule = await this.approvalsCore.findMatchingRule(
         tenantId,
-        accountId: dto.moneyAccountId,
-        branchId: expense.branch_id,
-        type: AccountTransactionType.EXPENSE,
-        direction: AccountTransactionDirection.OUTFLOW,
-        amountPaisa: dto.amountPaisa,
-        referenceType: 'EXPENSE',
-        referenceId: expense.id,
-        notes: `${category.name}: ${dto.title}`,
-        occurredAt: expenseDate,
-        userId,
-        disallowNegative: false,
-      });
-
-      await this.accountingService.autoPostExpenseInternal(tx, {
-        tenantId,
-        branchId: expense.branch_id,
-        expenseId: expense.id,
-        expenseNumber,
-        title: dto.title,
-        moneyAccountType: account.type,
-        expenseDate,
-        amountPaisa: dto.amountPaisa,
-        userId,
-      });
-
-      await tx.auditLog.create({
-        data: {
-          tenant_id: tenantId,
-          user_id: userId,
-          action: 'EXPENSE_CREATED',
-          entity_type: 'Expense',
-          entity_id: expense.id,
-          new_values: {
-            expenseNumber,
-            title: dto.title,
-            amountPaisa: dto.amountPaisa,
-            categoryId: dto.categoryId,
-            moneyAccountId: dto.moneyAccountId,
+        ApprovalActionType.EXPENSE,
+        dto.amountPaisa,
+      );
+      if (rule) {
+        const approvalRequest = await this.approvalsCore.createPendingRequest({
+          tenantId,
+          rule,
+          branchId: dto.branchId ?? account.branch_id ?? null,
+          actionType: ApprovalActionType.EXPENSE,
+          entityType: 'Expense',
+          title: `Expense: ${dto.title} (${(dto.amountPaisa / 100).toFixed(2)})`,
+          reason: dto.notes ?? `${category.name} expense`,
+          metricValue: dto.amountPaisa,
+          payload: { dto },
+          beforeSnapshot: {
+            categoryName: category.name,
+            accountName: account.name,
+            accountBalancePaisa: Number(account.current_balance_paisa),
           },
-        },
-      });
+          requestedBy: userId,
+        });
 
-      return expense;
-    });
+        return {
+          requiresApproval: true,
+          status: 'PENDING_APPROVAL',
+          approvalRequest,
+        };
+      }
+    }
+
+    return await this.prisma.$transaction((tx) =>
+      this.createExpenseInternalInTx(tx, tenantId, userId, dto, category, account),
+    );
   }
 
   async listExpenses(tenantId: string, query: ExpenseQueryInput) {

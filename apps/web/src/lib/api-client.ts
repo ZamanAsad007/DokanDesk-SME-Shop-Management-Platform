@@ -184,6 +184,7 @@ async function fetchWithAuth(
 
   const skipRefreshForAuthPath =
     path === '/auth/login' ||
+    path === '/auth/2fa/verify-login' ||
     path === '/auth/refresh' ||
     path === '/auth/register' ||
     path === '/auth/demo-login' ||

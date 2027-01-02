@@ -15,8 +15,10 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service.js';
 import { WebhooksService } from '../integrations/webhooks.service.js';
+import { ApprovalsCoreService } from '../approvals/approvals-core.service.js';
 import {
   ApiErrorCode,
+  ApprovalActionType,
   WebhookEvent,
   calculateWeightedAverageCost,
   computeWarrantyEndDate,
@@ -55,6 +57,7 @@ export class InventoryService implements OnModuleInit {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Optional() @Inject(WebhooksService) private readonly webhooksService?: WebhooksService,
+    @Optional() @Inject(ApprovalsCoreService) private readonly approvalsCore?: ApprovalsCoreService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -372,41 +375,110 @@ export class InventoryService implements OnModuleInit {
   }
 
   /**
+   * Executes a stock adjustment inside an existing transaction (used both directly and on approval).
+   */
+  async executeApprovedAdjustmentInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    requestedBy: string,
+    approvedBy: string,
+    dto: RecordAdjustmentDto,
+  ) {
+    const adjustment = await tx.stockAdjustment.create({
+      data: {
+        tenant_id: tenantId,
+        branch_id: dto.branchId,
+        product_id: dto.productId,
+        reason: dto.reason,
+        quantity_delta: new Prisma.Decimal(dto.quantityDelta),
+        status: 'APPROVED',
+        approved_by: approvedBy,
+        created_by: requestedBy,
+        notes: dto.notes,
+      },
+    });
+
+    const result = await this.recordMovementInternal(tx, {
+      tenantId,
+      branchId: dto.branchId,
+      productId: dto.productId,
+      type: StockMovementType.ADJUSTMENT,
+      quantity: dto.quantityDelta,
+      referenceType: 'stock_adjustment',
+      referenceId: adjustment.id,
+      notes: dto.notes ? `${dto.reason}: ${dto.notes}` : dto.reason,
+      userId: approvedBy,
+    });
+
+    return {
+      adjustment,
+      result,
+    };
+  }
+
+  /**
    * Records a manual stock adjustment with approval and reason tracking.
    */
   async recordAdjustment(tenantId: string, userId: string, dto: RecordAdjustmentDto) {
-    const out = await this.prisma.$transaction(async (tx) => {
-      const adjustment = await tx.stockAdjustment.create({
-        data: {
-          tenant_id: tenantId,
-          branch_id: dto.branchId,
-          product_id: dto.productId,
-          reason: dto.reason,
-          quantity_delta: new Prisma.Decimal(dto.quantityDelta),
-          status: 'APPROVED',
-          approved_by: userId,
-          created_by: userId,
-          notes: dto.notes,
-        },
-      });
-
-      const result = await this.recordMovementInternal(tx, {
+    if (this.approvalsCore) {
+      const rule = await this.approvalsCore.findMatchingRule(
         tenantId,
-        branchId: dto.branchId,
-        productId: dto.productId,
-        type: StockMovementType.ADJUSTMENT,
-        quantity: dto.quantityDelta,
-        referenceType: 'stock_adjustment',
-        referenceId: adjustment.id,
-        notes: dto.notes ? `${dto.reason}: ${dto.notes}` : dto.reason,
-        userId,
-      });
+        ApprovalActionType.STOCK_ADJUSTMENT,
+        Math.abs(dto.quantityDelta),
+      );
 
-      return {
-        adjustment,
-        result,
-      };
-    });
+      if (rule) {
+        const [branch, product, stockLevel] = await Promise.all([
+          this.prisma.branch.findFirst({ where: { id: dto.branchId, tenant_id: tenantId } }),
+          this.prisma.product.findFirst({ where: { id: dto.productId, tenant_id: tenantId } }),
+          this.prisma.stockLevel.findFirst({
+            where: { tenant_id: tenantId, branch_id: dto.branchId, product_id: dto.productId },
+          }),
+        ]);
+        if (!branch) {
+          throw new NotFoundException({
+            code: ApiErrorCode.NOT_FOUND,
+            message: 'Branch not found for this tenant',
+          });
+        }
+        if (!product) {
+          throw new NotFoundException({
+            code: ApiErrorCode.NOT_FOUND,
+            message: 'Product not found for this tenant',
+          });
+        }
+
+        const approvalRequest = await this.approvalsCore.createPendingRequest({
+          tenantId,
+          rule,
+          branchId: dto.branchId,
+          actionType: ApprovalActionType.STOCK_ADJUSTMENT,
+          entityType: 'Product',
+          entityId: dto.productId,
+          title: `Stock adjustment ${dto.quantityDelta > 0 ? '+' : ''}${dto.quantityDelta} for ${product.name} (${branch.code})`,
+          reason: dto.notes ? `${dto.reason}: ${dto.notes}` : dto.reason,
+          metricValue: Math.abs(dto.quantityDelta),
+          payload: { dto },
+          beforeSnapshot: {
+            productName: product.name,
+            sku: product.sku,
+            branchCode: branch.code,
+            currentQuantity: Number(stockLevel?.current_quantity ?? 0),
+          },
+          requestedBy: userId,
+        });
+
+        return {
+          requiresApproval: true,
+          status: 'PENDING_APPROVAL',
+          approvalRequest,
+        };
+      }
+    }
+
+    const out = await this.prisma.$transaction((tx) =>
+      this.executeApprovedAdjustmentInTx(tx, tenantId, userId, userId, dto),
+    );
 
     await this.emitLowStockIfTriggered({
       tenantId,

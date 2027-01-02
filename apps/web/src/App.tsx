@@ -51,6 +51,8 @@ import { BankReconciliationPage } from '@/pages/accounting/BankReconciliationPag
 import { AuditLogsPage } from '@/pages/platform/AuditLogsPage';
 import { JobsAndNotificationsPage } from '@/pages/platform/JobsAndNotificationsPage';
 import { ApiKeysAndWebhooksPage } from '@/pages/settings/ApiKeysAndWebhooksPage';
+import { SecuritySettingsPage } from '@/pages/settings/SecuritySettingsPage';
+import { ApprovalsPage } from '@/pages/approvals/ApprovalsPage';
 import { SuperAdminPage } from '@/pages/super-admin/SuperAdminPage';
 import { CustomerGroupsPage } from '@/pages/b2b/CustomerGroupsPage';
 import { PriceListsPage } from '@/pages/b2b/PriceListsPage';
@@ -562,6 +564,8 @@ export function AppRoutes() {
             </ProtectedRoute>
           }
         />
+        <Route path="/settings/security" element={<SecuritySettingsPage />} />
+        <Route path="/approvals" element={<ApprovalsPage />} />
         <Route
           path="/super-admin"
           element={
